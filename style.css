@@ -523,3 +523,20 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   .sl-view-tab { flex: 1; height: 38px; }
   .sl-bb-table { min-width: 560px; }
 }
+
+/* ── 업체별 탭: 홈택스 일괄발급 ── */
+.sl-bb-hometax { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 12px; margin: 0 0 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface2); font-size: 13px; }
+.sl-bb-hometax-title { font-weight: 700; }
+.sl-bb-hometax label { display: inline-flex; align-items: center; gap: 6px; color: var(--text2); }
+.sl-bb-hometax input, .sl-bb-hometax select { width: auto; font-weight: 400; }
+.sl-bb-hometax #sl-bb-hometax { margin-left: auto; }
+.sl-bb-checkcol { width: 36px; text-align: center !important; cursor: default; }
+.sl-bb-checkcol input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); vertical-align: middle; }
+#sl-bb-msg > div { font-size: 13px; line-height: 1.55; padding: 9px 12px; margin: 0 0 8px; border-radius: var(--radius); }
+#sl-bb-msg ul { margin: 4px 0 0; padding-left: 18px; }
+.sl-bb-msg-ok { background: var(--green-bg, #e8f6ee); color: var(--text); }
+.sl-bb-msg-err { background: var(--red-bg); color: var(--red); }
+.sl-bb-msg-warn { background: var(--surface2); color: var(--text2); }
+@media (max-width: 768px) {
+  .sl-bb-hometax #sl-bb-hometax { margin-left: 0; width: 100% !important; }
+}

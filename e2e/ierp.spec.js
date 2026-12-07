@@ -996,7 +996,7 @@ test('매출 내역: 월 선택은 그 달 1일~말일로 바로 조회하고, �
   const bb = page.locator('#sl-by-buyer');
   await expect(bb.locator('tr.sl-bb-row')).toHaveCount(2);
   const gana = bb.locator('tr.sl-bb-row', { hasText: '가나상사' });
-  await expect(gana.locator('td').nth(3)).toHaveText('2');
+  await expect(gana.locator('td').nth(4)).toHaveText('2');
   await expect(gana).toContainText('5,000');
   await expect(gana).toContainText('₩5,500');
   await expect(bb.locator('tr.sl-bb-row', { hasText: '다라전기' })).toContainText('₩33,000');
@@ -1019,6 +1019,108 @@ test('매출 내역: 월 선택은 그 달 1일~말일로 바로 조회하고, �
   await card.locator('.sl-view-tab[data-view="date"]').click();
   await expect(card.locator('.te-scroll')).toBeVisible();
   await expect(bb.locator('tr.sl-bb-row')).toHaveCount(0);
+});
+test('업체별 탭: 체크한 거래처로 홈택스 일괄발급 엑셀을 만든다(양식 59칸·7행부터, 사업자번호 없는 곳은 뺀다)', async ({ page }) => {
+  await boot(page);
+  await page.evaluate(() => Object.assign(companies[activeCoIdx], {
+    bizno: '123-45-67890', ceo: '김대표', addr: '구미시 시험로 1', biztype: '도소매', bizitem: '자동화', email: 'me@test.kr'
+  }));
+  const addCust = async (name, bizno, ceo, email) => {
+    await nav(page, 'customers');
+    await page.click('#cu-add-btn');
+    await page.fill('#cu-name', name);
+    if (bizno) await page.fill('#cu-bizno', bizno);
+    if (ceo) await page.fill('#cu-ceo', ceo);
+    if (email) await page.fill('#cu-email', email);
+    await page.click('#cu-save-btn');
+    await expect(page.locator('#cu-panel-bg')).toBeHidden();
+  };
+  await addCust('가나상사', '111-22-33333', '이가나', 'a@gana.kr');
+  await addCust('다라전기', '', '', '');
+  await addCust('마바기계', '444-55-66666', '박마바', '');
+  const ym = today().slice(0, 7);
+  await addSale(page, { buyer: '가나상사', date: `${ym}-01`, item: '품A', qty: 2, price: 1000 });
+  await addSale(page, { buyer: '가나상사', date: today(), item: '품B', qty: 1, price: 3000 });
+  await addSale(page, { buyer: '다라전기', date: today(), item: '품C', qty: 1, price: 500 });
+  for (const n of [1, 2, 3, 4, 5]) await addSale(page, { buyer: '마바기계', date: today(), item: `여럿${n}`, qty: 1, price: 100 * n });
+
+  await nav(page, 'sales');
+  await page.locator('#sl-list-card .sl-view-tab[data-view="buyer"]').click();
+  const bb = page.locator('#sl-by-buyer');
+  const d = new Date();
+  const lastDay = String(new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()).padStart(2, '0');
+  await expect(bb.locator('#sl-bb-date')).toHaveValue(`${ym}-${lastDay}`); // 기본 = 그 달 말일
+  await expect(bb.locator('#sl-bb-hometax')).toContainText('체크한 3곳');
+
+  const [dl] = await Promise.all([page.waitForEvent('download'), bb.locator('#sl-bb-hometax').click()]);
+  expect(dl.suggestedFilename()).toBe(`홈택스_일괄발급_${ym.replace('-', '')}${lastDay}.xlsx`);
+  const b64 = fs.readFileSync(await dl.path()).toString('base64');
+  const { aoa, name, types } = await page.evaluate((s) => {
+    const wb = XLSX.read(s, { type: 'base64' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    return { name: wb.SheetNames[0], aoa: XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' }), types: [ws.A7.t, ws.T7.t, ws.C7.t] };
+  }, b64);
+  expect(name).toBe('엑셀업로드양식');
+  expect(types).toEqual(['s', 's', 's']); // 숫자도 글자 형식
+  expect(aoa[5]).toHaveLength(59);
+  expect(aoa[5][1]).toBe('작성일자');
+  expect(aoa[5][58]).toContain('영수(01)');
+  expect(aoa).toHaveLength(8); // 머리글 6행 + 2곳 (다라전기는 사업자번호가 없어 빠짐)
+
+  const gana = aoa[6];
+  expect(gana[0]).toBe('01');
+  expect(gana[1]).toBe(`${ym.replace('-', '')}${lastDay}`);
+  expect(gana[2]).toBe('1234567890');
+  expect(gana[4]).toBe('테스트상사');
+  expect(gana[5]).toBe('김대표');
+  expect(gana[10]).toBe('1112233333');
+  expect(gana[12]).toBe('가나상사');
+  expect(gana[13]).toBe('이가나');
+  expect(gana[17]).toBe('a@gana.kr');
+  expect(gana[19]).toBe('5000');
+  expect(gana[20]).toBe('500');
+  expect(gana.slice(22, 29)).toEqual(['01', '품A', '', '2', '1000', '2000', '200']); // 품목 2줄 그대로
+  expect(gana[31]).toBe('품B');
+  expect(gana[38]).toBe('');
+  expect(gana[58]).toBe('02'); // 기본 청구
+
+  const maba = aoa[7];
+  expect(maba[12]).toBe('마바기계');
+  expect(maba[19]).toBe('1500');
+  expect(maba[23]).toBe('여럿1 외 4건'); // 5줄 → 한 줄로
+  expect(maba[27]).toBe('1500');
+  expect(maba[28]).toBe('150');
+  expect(maba[31]).toBe('');
+
+  await expect(bb.locator('#sl-bb-msg')).toContainText('2곳 파일을 만들었습니다');
+  await expect(bb.locator('#sl-bb-msg')).toContainText('다라전기: 사업자번호 없음');
+  await expect(bb.locator('#sl-bb-msg')).toContainText('마바기계: 이메일이 비어 있습니다');
+  await page.screenshot({ path: 'test-results/hometax.png', fullPage: true });
+
+  // 체크를 풀면 그 거래처는 빠지고, 영수로 바꾸면 01
+  await bb.locator('tr.sl-bb-row', { hasText: '마바기계' }).locator('.sl-bb-check').uncheck();
+  await bb.locator('tr.sl-bb-row', { hasText: '다라전기' }).locator('.sl-bb-check').uncheck();
+  await expect(bb.locator('#sl-bb-hometax')).toContainText('체크한 1곳');
+  await bb.locator('#sl-bb-receipt').selectOption('01');
+  const [dl2] = await Promise.all([page.waitForEvent('download'), bb.locator('#sl-bb-hometax').click()]);
+  const aoa2 = await page.evaluate((s) => {
+    const wb = XLSX.read(s, { type: 'base64' });
+    return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+  }, fs.readFileSync(await dl2.path()).toString('base64'));
+  expect(aoa2).toHaveLength(7);
+  expect(aoa2[6][12]).toBe('가나상사');
+  expect(aoa2[6][58]).toBe('01');
+});
+
+test('홈택스 파일: 우리 회사 사업자번호가 없으면 만들지 않고 알려 준다', async ({ page }) => {
+  await boot(page);
+  await addCustomer(page, '아무상사');
+  await addSale(page, { buyer: '아무상사', date: today(), item: '품Z', qty: 1, price: 1000 });
+  await nav(page, 'sales');
+  await page.locator('#sl-list-card .sl-view-tab[data-view="buyer"]').click();
+  await page.locator('#sl-bb-hometax').click();
+  await expect(page.locator('#sl-bb-msg')).toContainText('파일을 만들지 못했습니다');
+  await expect(page.locator('#sl-bb-msg')).toContainText('우리 회사 사업자번호');
 });
 test('매입 내역 표 맨 아래에도 지금 보이는 행의 금액 합계 줄이 나온다', async ({ page }) => {
   await boot(page);

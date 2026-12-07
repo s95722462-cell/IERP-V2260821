@@ -27,6 +27,10 @@ const SalesModule = (() => {
   let tableInstance = null;
   let listView = 'date'; // 매출 내역 보기: 'date' 날짜별 | 'buyer' 업체별
   let openBuyerKey = null; // 업체별 표에서 펼쳐 둔 거래처
+  const bbUnchecked = new Set(); // 업체별 표에서 체크를 푼 거래처 (기본은 전부 체크)
+  let bbWriteDate = ''; // 홈택스 파일 작성일자 (비어 있으면 기간 끝 달의 말일)
+  let bbReceipt = '02'; // 영수(01)/청구(02)
+  let bbMessage = ''; // 홈택스 파일을 만든 뒤 보여 줄 결과
   let editingDocNo = null;   // 수정 중인 전표번호 (null이면 신규 입력)
   let editingIds = [];       // 저장 시 지울 기존 문서 id들 (docNo 그룹 전체 또는 옛 낱개 레코드 1개)
   let unsubscribe = null;
@@ -263,7 +267,7 @@ const SalesModule = (() => {
       dateFilter: true,
       dateField: 'date',
       monthPick: true, // 달을 고르면 1일~말일로 바로 조회
-      onFilterChange: () => renderByBuyer(), // 검색·기간이 바뀌면 업체별 표도 같이
+      onFilterChange: () => { bbMessage = ''; bbWriteDate = ''; renderByBuyer(); }, // 검색·기간이 바뀌면 업체별 표도 같이 (작성일자는 새 기간의 말일로)
       totalCols: ['subtotal', 'vat', 'total'], // 표 맨 아래 합계 줄 (검색·기간 필터 결과 기준)
       searchFields: ['buyer', 'item', 'docNo'],
       rowId: (row) => row.docNo || row.id, // 전표 있으면 전표No., 없으면(옛 데이터) 그 줄 자체의 id
@@ -281,7 +285,23 @@ const SalesModule = (() => {
     document.querySelectorAll('#sl-list-card .sl-view-tab').forEach((tab) => {
       tab.addEventListener('click', () => setView(tab.getAttribute('data-view')));
     });
+    byBuyer.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t.id === 'sl-bb-date') { bbWriteDate = t.value; return; }
+      if (t.id === 'sl-bb-receipt') { bbReceipt = t.value; return; }
+      if (t.classList.contains('sl-bb-check')) {
+        const key = t.getAttribute('data-key');
+        if (t.checked) bbUnchecked.delete(key); else bbUnchecked.add(key);
+        renderByBuyer();
+      }
+      if (t.id === 'sl-bb-check-all') {
+        byBuyerGroups().forEach((g) => { if (t.checked) bbUnchecked.delete(g.key); else bbUnchecked.add(g.key); });
+        renderByBuyer();
+      }
+    });
     byBuyer.addEventListener('click', (e) => {
+      if (e.target.closest('.sl-bb-checkcol')) return; // 체크박스 칸은 펼치기로 치지 않는다
+      if (e.target.closest('#sl-bb-hometax')) { exportHometax(); return; }
       const act = e.target.closest('button[data-bb-act]');
       if (act) {
         const range = tableInstance.getRange();
@@ -714,22 +734,68 @@ const SalesModule = (() => {
     renderByBuyer();
   }
 
+  /** 지금 검색·기간에 걸린 전표를 거래처별로 묶는다 (이름 순). */
+  function byBuyerGroups() {
+    const groups = {};
+    tableInstance.getFiltered().forEach((r) => {
+      const key = r.buyerId || ('__name_' + (r.buyer || ''));
+      const g = groups[key] || (groups[key] = { key, buyerId: r.buyerId || '', name: r.buyer || '(거래처 없음)', docs: [], subtotal: 0, vat: 0, total: 0 });
+      g.docs.push(r);
+      g.subtotal += rawNum(r.subtotal); g.vat += rawNum(r.vat); g.total += rawNum(r.total);
+    });
+    return Object.values(groups).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  }
+
+  /** 홈택스 파일의 기본 작성일자: 조회 기간 끝 달의 말일 (기간이 없으면 오늘이 든 달의 말일) */
+  function defaultWriteDate() {
+    const range = tableInstance.getRange();
+    const base = /^\d{4}-\d{2}/.test(range.dateTo || '') ? range.dateTo : todayStr();
+    const y = Number(base.slice(0, 4)), m = Number(base.slice(5, 7));
+    return `${base.slice(0, 7)}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+  }
+
+  /** 체크한 거래처로 홈택스 일괄발급 엑셀을 만들어 내려받는다. 발급은 사용자가 홈택스에서 직접 한다. */
+  function exportHometax() {
+    const customers = CustomersModule.getCache();
+    const picked = byBuyerGroups().filter((g) => !bbUnchecked.has(g.key));
+    if (!picked.length) { bbMessage = '<div class="sl-bb-msg-err">체크한 거래처가 없습니다.</div>'; renderByBuyer(); return; }
+    const groups = picked.map((g) => {
+      const docNos = new Set(g.docs.map((d) => d.docNo).filter(Boolean));
+      const singles = new Set(g.docs.filter((d) => !d.docNo).map((d) => d.id));
+      return {
+        buyer: customers.find((c) => c.id === g.buyerId) || null,
+        name: g.name,
+        lines: cache.filter((r) => (r.docNo ? docNos.has(r.docNo) : singles.has(r.id)))
+      };
+    });
+    const writeDate = bbWriteDate || defaultWriteDate();
+    const res = HometaxExport.build({ company: companies[activeCoIdx] || {}, groups, writeDate, receipt: bbReceipt });
+    const li = (arr) => arr.map((t) => `<li>${escapeHtml(t)}</li>`).join('');
+    let html = '';
+    if (res.errors.length) {
+      html = `<div class="sl-bb-msg-err"><b>파일을 만들지 못했습니다.</b><ul>${li(res.errors)}</ul></div>`;
+    } else {
+      let files = [];
+      if (res.rows.length) files = HometaxExport.download(res.rows, `홈택스_일괄발급_${writeDate.replace(/-/g, '')}`);
+      const sum = res.included.reduce((a, x) => ({ s: a.s + x.subtotal, v: a.v + x.vat }), { s: 0, v: 0 });
+      html = res.rows.length
+        ? `<div class="sl-bb-msg-ok"><b>${res.rows.length}곳 파일을 만들었습니다</b> — 작성일자 ${escapeHtml(writeDate)}, ${bbReceipt === '01' ? '영수' : '청구'}, 공급가액 ${sum.s.toLocaleString()} + 세액 ${sum.v.toLocaleString()}. 파일: ${escapeHtml(files.join(', '))}<br>홈택스 → 전자(세금)계산서 → 일괄발급에서 이 파일을 올리면 됩니다. 발급 전에 홈택스가 보여 주는 내용을 꼭 확인하세요.</div>`
+        : '<div class="sl-bb-msg-err"><b>넣을 수 있는 거래처가 없습니다.</b></div>';
+      if (res.skipped.length) html += `<div class="sl-bb-msg-err"><b>뺀 거래처 ${res.skipped.length}곳</b><ul>${li(res.skipped.map((x) => `${x.name}: ${x.reason}`))}</ul></div>`;
+      if (res.warnings.length) html += `<div class="sl-bb-msg-warn"><b>확인할 것</b><ul>${li(res.warnings)}</ul></div>`;
+    }
+    bbMessage = html;
+    renderByBuyer();
+  }
+
   /** 업체별 표 — 지금 검색·기간에 걸린 전표를 거래처별로 묶어 건수·공급가액·부가세·합계를
    * 보여 준다(세금계산서 발행용). 줄을 누르면 그 거래처의 전표가 아래로 펼쳐진다. */
   function renderByBuyer() {
     const box = document.getElementById('sl-by-buyer');
     if (!box || !tableInstance) return;
     if (listView !== 'buyer') { box.innerHTML = ''; return; }
-    const rows = tableInstance.getFiltered();
     const range = tableInstance.getRange();
-    const groups = {};
-    rows.forEach((r) => {
-      const key = r.buyerId || ('__name_' + (r.buyer || ''));
-      const g = groups[key] || (groups[key] = { key, buyerId: r.buyerId || '', name: r.buyer || '(거래처 없음)', docs: [], subtotal: 0, vat: 0, total: 0 });
-      g.docs.push(r);
-      g.subtotal += rawNum(r.subtotal); g.vat += rawNum(r.vat); g.total += rawNum(r.total);
-    });
-    const list = Object.values(groups).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    const list = byBuyerGroups();
     const periodText = `${range.dateFrom || '처음'} ~ ${range.dateTo || '끝'}`;
     if (!list.length) {
       box.innerHTML = `<div class="te-card-empty">${escapeHtml(periodText)} 기간에 해당하는 매출이 없습니다.</div>`;
@@ -744,6 +810,7 @@ const SalesModule = (() => {
       const open = openBuyerKey === g.key;
       let html = `
         <tr class="sl-bb-row${open ? ' open' : ''}" data-key="${escapeHtml(g.key)}">
+          <td class="sl-bb-checkcol"><input type="checkbox" class="sl-bb-check" data-key="${escapeHtml(g.key)}"${bbUnchecked.has(g.key) ? '' : ' checked'} aria-label="${escapeHtml(g.name)} 발행 대상"></td>
           <td style="text-align:center">${i + 1}</td>
           <td class="sl-bb-name"><span class="sl-bb-caret">${open ? '▾' : '▸'}</span>${escapeHtml(g.name)}</td>
           <td>${escapeHtml((cust && cust.bizno) || '')}</td>
@@ -755,7 +822,7 @@ const SalesModule = (() => {
       if (open) {
         const docs = g.docs.slice().sort((a, b) => (a.date || '').localeCompare(b.date || '') || String(a.docNo || '').localeCompare(String(b.docNo || '')));
         html += `
-        <tr class="sl-bb-detail"><td></td><td colspan="6">
+        <tr class="sl-bb-detail"><td></td><td></td><td colspan="6">
           <table class="sl-bb-docs">
             <thead><tr><th>날짜</th><th>전표No.</th><th>품목</th><th style="text-align:right">공급가액</th><th style="text-align:right">부가세</th><th style="text-align:right">합계</th></tr></thead>
             <tbody>
@@ -778,17 +845,29 @@ const SalesModule = (() => {
       }
       return html;
     }).join('');
+    const checkedCount = list.filter((g) => !bbUnchecked.has(g.key)).length;
     box.innerHTML = `
+      <div class="sl-bb-hometax">
+        <span class="sl-bb-hometax-title">홈택스 일괄발급</span>
+        <label>작성일자 <input type="date" class="te-date" id="sl-bb-date" value="${escapeHtml(bbWriteDate || defaultWriteDate())}"></label>
+        <label>구분 <select class="te-year" id="sl-bb-receipt">
+          <option value="02"${bbReceipt === '02' ? ' selected' : ''}>청구 (아직 안 받음)</option>
+          <option value="01"${bbReceipt === '01' ? ' selected' : ''}>영수 (받음)</option>
+        </select></label>
+        <button type="button" class="ls-btn-primary" id="sl-bb-hometax" style="width:auto">체크한 ${checkedCount}곳 홈택스 파일 만들기</button>
+      </div>
+      <div id="sl-bb-msg">${bbMessage}</div>
       <div class="sl-bb-caption">${escapeHtml(periodText)} · 거래처 ${list.length}곳 · 전표 ${sum.docs}건 — 줄을 누르면 그 거래처의 전표가 펼쳐집니다</div>
       <div class="sl-bb-scroll">
         <table class="te-table sl-bb-table">
           <thead><tr>
+            <th class="sl-bb-checkcol"><input type="checkbox" id="sl-bb-check-all"${list.every((g) => !bbUnchecked.has(g.key)) ? ' checked' : ''} aria-label="전체 선택"></th>
             <th style="text-align:center">No.</th><th>거래처</th><th>사업자번호</th><th style="text-align:right">전표 수</th>
             <th style="text-align:right">공급가액</th><th style="text-align:right">부가세</th><th style="text-align:right">합계</th>
           </tr></thead>
           <tbody>${body}</tbody>
           <tfoot><tr class="te-total-row">
-            <td></td><td>합계 (${list.length}곳)</td><td></td>
+            <td></td><td></td><td>합계 (${list.length}곳)</td><td></td>
             <td style="text-align:right">${sum.docs}</td>
             <td style="text-align:right">${num(sum.subtotal)}</td>
             <td style="text-align:right">${num(sum.vat)}</td>
