@@ -885,7 +885,7 @@ test('[아이폰] 매출 기간 날짜칸이 찌그러지지 않는다(폭 100px
   await boot(page);
   await page.evaluate(() => document.querySelector('.ls-menu-item[data-panel="sales"]').click());
   const widths = await page.locator('#sl-list-card .te-date').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
-  expect(widths).toHaveLength(2);
+  expect(widths).toHaveLength(3); // 월 선택 + 시작일 + 종료일
   for (const w of widths) expect(w).toBeGreaterThan(100);
   // 페이지가 옆으로 넘치지 않는다 (대시보드 차트 넘침 회귀 포함)
   await page.evaluate(() => document.querySelector('.ls-menu-item[data-panel="dashboard"]').click());
@@ -963,6 +963,62 @@ test('매출 내역 표 맨 아래에 지금 보이는 행의 금액 합계 줄�
   await page.selectOption('#sl-list-card [data-role="year"]', '__all__');
   await expect(foot).toContainText('합계 (3건)');
   await expect(foot).toContainText('₩61,600');
+});
+test('매출 내역: 월 선택은 그 달 1일~말일로 바로 조회하고, 업체별 탭은 거래처별 합계를 보여 준다', async ({ page }) => {
+  await boot(page);
+  await addCustomer(page, '가나상사');
+  await addCustomer(page, '다라전기');
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const prevLast = new Date(d.getFullYear(), d.getMonth(), 0);
+  const prevYm = `${prevLast.getFullYear()}-${pad(prevLast.getMonth() + 1)}`;
+  const curYm = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+  await addSale(page, { buyer: '가나상사', date: `${prevYm}-01`, item: '월A', qty: 1, price: 1000 });
+  await addSale(page, { buyer: '가나상사', date: `${prevYm}-${pad(prevLast.getDate())}`, item: '월B', qty: 2, price: 2000 });
+  await addSale(page, { buyer: '다라전기', date: `${prevYm}-15`, item: '월C', qty: 1, price: 30000 });
+  await addSale(page, { buyer: '다라전기', date: today(), item: '이번달D', qty: 1, price: 700 });
+
+  await nav(page, 'sales');
+  const card = page.locator('#sl-list-card');
+  // 처음엔 이번 달 → 월 선택 칸에 이번 달이 보인다
+  await expect(card.locator('[data-role="month"]')).toHaveValue(curYm);
+  await expect(card.locator('tfoot').first()).toContainText('합계 (1건)');
+
+  // 지난달을 고르면 1일~말일이 채워지고 조회 단추 없이 바로 걸린다
+  await card.locator('[data-role="month"]').fill(prevYm);
+  await expect(card.locator('[data-role="date-from"]')).toHaveValue(`${prevYm}-01`);
+  await expect(card.locator('[data-role="date-to"]')).toHaveValue(`${prevYm}-${pad(prevLast.getDate())}`);
+  await expect(card.locator('.te-table tfoot').first()).toContainText('합계 (3건)');
+
+  // 업체별 탭: 거래처 2곳, 가나상사 2건 5,000 / 다라전기 1건 30,000
+  await card.locator('.sl-view-tab[data-view="buyer"]').click();
+  await expect(card.locator('.te-scroll')).toBeHidden();
+  const bb = page.locator('#sl-by-buyer');
+  await expect(bb.locator('tr.sl-bb-row')).toHaveCount(2);
+  const gana = bb.locator('tr.sl-bb-row', { hasText: '가나상사' });
+  await expect(gana.locator('td').nth(3)).toHaveText('2');
+  await expect(gana).toContainText('5,000');
+  await expect(gana).toContainText('₩5,500');
+  await expect(bb.locator('tr.sl-bb-row', { hasText: '다라전기' })).toContainText('₩33,000');
+  await expect(bb.locator('tfoot')).toContainText('합계 (2곳)');
+  await expect(bb.locator('tfoot')).toContainText('₩38,500');
+
+  // 줄을 누르면 그 거래처 전표가 펼쳐진다
+  await gana.click();
+  await expect(bb.locator('.sl-bb-docs tbody tr')).toHaveCount(2);
+  await expect(bb.locator('.sl-bb-docs')).toContainText('월B');
+  await expect(bb.locator('button[data-bb-act="pdf"]')).toBeVisible();
+
+  // 검색은 업체별 표에도 걸린다
+  await page.fill('#sl-list-card [data-role="search"]', '다라');
+  await expect(bb.locator('tr.sl-bb-row')).toHaveCount(1);
+
+  await page.screenshot({ path: 'test-results/sales-by-buyer.png', fullPage: true });
+  // 날짜별로 돌아오면 원래 표가 다시 보인다
+  await page.fill('#sl-list-card [data-role="search"]', '');
+  await card.locator('.sl-view-tab[data-view="date"]').click();
+  await expect(card.locator('.te-scroll')).toBeVisible();
+  await expect(bb.locator('tr.sl-bb-row')).toHaveCount(0);
 });
 test('매입 내역 표 맨 아래에도 지금 보이는 행의 금액 합계 줄이 나온다', async ({ page }) => {
   await boot(page);

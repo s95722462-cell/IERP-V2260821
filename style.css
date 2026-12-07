@@ -495,3 +495,31 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   .side-panel-bg.as-page > .side-panel > .btn-row { position: static; margin: 16px -16px 0 !important; padding-right: 84px; }
   body:has(.ls-panel.active.entry-mode) .eu-fab-wrap { display: none; }
 }
+
+/* ── 매출 내역: 날짜별 / 업체별 탭 ── */
+.sl-view-tabs { display: inline-flex; gap: 2px; padding: 3px; margin: 2px 0 12px; border-radius: var(--radius); background: var(--surface2); }
+.sl-view-tab { width: auto; height: 32px; padding: 0 16px; border: 0; border-radius: calc(var(--radius) - 2px); background: transparent; box-shadow: none; color: var(--text2); font-size: 13px; font-weight: 600; cursor: pointer; }
+.sl-view-tab:hover { background: transparent; color: var(--text); }
+.sl-view-tab.active { background: var(--surface); color: var(--accent); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+#sl-list-card.sl-view-buyer .te-scroll,
+#sl-list-card.sl-view-buyer .te-card-list,
+#sl-list-card.sl-view-buyer .te-summary,
+#sl-list-card.sl-view-buyer .te-bulk-del-btn,
+#sl-list-card.sl-view-buyer .te-settings-btn { display: none !important; }
+.sl-bb-caption { font-size: 12.5px; color: var(--text2); margin: 2px 0 8px; }
+.sl-bb-scroll { overflow-x: auto; }
+.sl-bb-table { width: 100%; }
+.sl-bb-row { cursor: pointer; }
+.sl-bb-row.open > td { background: var(--surface2); }
+.sl-bb-name { font-weight: 600; }
+.sl-bb-caret { display: inline-block; width: 16px; color: var(--text3); }
+.sl-bb-detail > td { padding: 8px 10px 14px !important; background: var(--surface2); }
+.sl-bb-docs { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.sl-bb-docs th { text-align: left; font-weight: 600; color: var(--text2); padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.sl-bb-docs td { padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.sl-bb-docs tr:last-child td { border-bottom: 0; }
+@media (max-width: 768px) {
+  .sl-view-tabs { display: flex; }
+  .sl-view-tab { flex: 1; height: 38px; }
+  .sl-bb-table { min-width: 560px; }
+}

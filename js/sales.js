@@ -25,6 +25,8 @@ const SalesModule = (() => {
   let cache = [];
   let openDetailDocNo = null; // 지금 펼쳐져 있는 전표 상세의 docNo (실시간 갱신 시 다시 그리기 위함)
   let tableInstance = null;
+  let listView = 'date'; // 매출 내역 보기: 'date' 날짜별 | 'buyer' 업체별
+  let openBuyerKey = null; // 업체별 표에서 펼쳐 둔 거래처
   let editingDocNo = null;   // 수정 중인 전표번호 (null이면 신규 입력)
   let editingIds = [];       // 저장 시 지울 기존 문서 id들 (docNo 그룹 전체 또는 옛 낱개 레코드 1개)
   let unsubscribe = null;
@@ -47,6 +49,10 @@ const SalesModule = (() => {
         <div class="card-title card-title-action" style="display:flex;align-items:center">
           매출 내역
           <button class="ls-btn-primary" id="sl-add-btn" style="margin-left:auto;width:auto">+ 새 매출 등록</button>
+        </div>
+        <div class="sl-view-tabs" role="tablist">
+          <button type="button" class="sl-view-tab active" data-view="date" role="tab">날짜별</button>
+          <button type="button" class="sl-view-tab" data-view="buyer" role="tab">업체별</button>
         </div>
       </div>
       <div class="card" id="sl-detail-panel" style="margin-top:16px;display:none"></div>
@@ -256,6 +262,8 @@ const SalesModule = (() => {
       defaultActiveCols: ['__no', 'docNo', 'date', 'buyer', 'item', 'spec', 'qty', 'unitPrice', 'subtotal', 'vat', 'total'],
       dateFilter: true,
       dateField: 'date',
+      monthPick: true, // 달을 고르면 1일~말일로 바로 조회
+      onFilterChange: () => renderByBuyer(), // 검색·기간이 바뀌면 업체별 표도 같이
       totalCols: ['subtotal', 'vat', 'total'], // 표 맨 아래 합계 줄 (검색·기간 필터 결과 기준)
       searchFields: ['buyer', 'item', 'docNo'],
       rowId: (row) => row.docNo || row.id, // 전표 있으면 전표No., 없으면(옛 데이터) 그 줄 자체의 id
@@ -264,6 +272,31 @@ const SalesModule = (() => {
       onBulkDelete: bulkDelete,
       rowActions: (row) => `<button type="button" data-act="invoice" data-id="${escapeHtml(String(row.id))}">${uiIcon('invoice')}명세서</button>`
         + rowIconBtn('edit', row.id) + rowIconBtn('del', row.id)
+    });
+
+    // 업체별 표는 날짜별 표(te-wrap) 바로 아래에 두고, 탭으로 둘 중 하나만 보인다
+    const byBuyer = document.createElement('div');
+    byBuyer.id = 'sl-by-buyer';
+    document.getElementById('sl-list-card').appendChild(byBuyer);
+    document.querySelectorAll('#sl-list-card .sl-view-tab').forEach((tab) => {
+      tab.addEventListener('click', () => setView(tab.getAttribute('data-view')));
+    });
+    byBuyer.addEventListener('click', (e) => {
+      const act = e.target.closest('button[data-bb-act]');
+      if (act) {
+        const range = tableInstance.getRange();
+        const arg = { buyerId: act.getAttribute('data-buyer'), dateFrom: range.dateFrom, dateTo: range.dateTo };
+        if (act.getAttribute('data-bb-act') === 'pdf') InvoiceModule.generate(arg);
+        else InvoiceModule.exportExcel(arg);
+        return;
+      }
+      const doc = e.target.closest('.sl-docno-link');
+      if (doc) { showDetailPanel(doc.textContent.trim()); return; }
+      const tr = e.target.closest('tr.sl-bb-row');
+      if (!tr) return;
+      const key = tr.getAttribute('data-key');
+      openBuyerKey = openBuyerKey === key ? null : key;
+      renderByBuyer();
     });
 
     document.getElementById('sl-list-card').addEventListener('click', (e) => {
@@ -659,13 +692,110 @@ const SalesModule = (() => {
         subtotal: acc.subtotal + rawNum(r.subtotal), vat: acc.vat + rawNum(r.vat), total: acc.total + rawNum(r.total)
       }), { subtotal: 0, vat: 0, total: 0 });
       return {
-        id: first.id, docNo: first.docNo, date: first.date, buyer: first.buyer,
-        item: first.item, spec: first.spec,
+        id: first.id, docNo: first.docNo, date: first.date, buyer: first.buyer, buyerId: first.buyerId,
+        item: first.item, spec: first.spec, itemCount: group.length,
         qty: first.qty, unitPrice: first.unitPrice,
         subtotal: totals.subtotal, vat: totals.vat, total: totals.total,
         invNo: first.invNo, memo: first.memo
       };
     });
+  }
+
+  /** 매출 내역 보기 전환: 'date' = 날짜별(전표 줄), 'buyer' = 업체별 합계 */
+  function setView(view) {
+    listView = view === 'buyer' ? 'buyer' : 'date';
+    const card = document.getElementById('sl-list-card');
+    card.classList.toggle('sl-view-buyer', listView === 'buyer');
+    card.querySelectorAll('.sl-view-tab').forEach((t) => {
+      const on = t.getAttribute('data-view') === listView;
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    renderByBuyer();
+  }
+
+  /** 업체별 표 — 지금 검색·기간에 걸린 전표를 거래처별로 묶어 건수·공급가액·부가세·합계를
+   * 보여 준다(세금계산서 발행용). 줄을 누르면 그 거래처의 전표가 아래로 펼쳐진다. */
+  function renderByBuyer() {
+    const box = document.getElementById('sl-by-buyer');
+    if (!box || !tableInstance) return;
+    if (listView !== 'buyer') { box.innerHTML = ''; return; }
+    const rows = tableInstance.getFiltered();
+    const range = tableInstance.getRange();
+    const groups = {};
+    rows.forEach((r) => {
+      const key = r.buyerId || ('__name_' + (r.buyer || ''));
+      const g = groups[key] || (groups[key] = { key, buyerId: r.buyerId || '', name: r.buyer || '(거래처 없음)', docs: [], subtotal: 0, vat: 0, total: 0 });
+      g.docs.push(r);
+      g.subtotal += rawNum(r.subtotal); g.vat += rawNum(r.vat); g.total += rawNum(r.total);
+    });
+    const list = Object.values(groups).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    const periodText = `${range.dateFrom || '처음'} ~ ${range.dateTo || '끝'}`;
+    if (!list.length) {
+      box.innerHTML = `<div class="te-card-empty">${escapeHtml(periodText)} 기간에 해당하는 매출이 없습니다.</div>`;
+      return;
+    }
+    const customers = CustomersModule.getCache();
+    const sum = list.reduce((a, g) => ({ docs: a.docs + g.docs.length, subtotal: a.subtotal + g.subtotal, vat: a.vat + g.vat, total: a.total + g.total }),
+      { docs: 0, subtotal: 0, vat: 0, total: 0 });
+    const num = (v) => Number(v || 0).toLocaleString();
+    const body = list.map((g, i) => {
+      const cust = customers.find((c) => c.id === g.buyerId);
+      const open = openBuyerKey === g.key;
+      let html = `
+        <tr class="sl-bb-row${open ? ' open' : ''}" data-key="${escapeHtml(g.key)}">
+          <td style="text-align:center">${i + 1}</td>
+          <td class="sl-bb-name"><span class="sl-bb-caret">${open ? '▾' : '▸'}</span>${escapeHtml(g.name)}</td>
+          <td>${escapeHtml((cust && cust.bizno) || '')}</td>
+          <td style="text-align:right">${g.docs.length}</td>
+          <td style="text-align:right">${num(g.subtotal)}</td>
+          <td style="text-align:right">${num(g.vat)}</td>
+          <td style="text-align:right;font-weight:700">₩${num(g.total)}</td>
+        </tr>`;
+      if (open) {
+        const docs = g.docs.slice().sort((a, b) => (a.date || '').localeCompare(b.date || '') || String(a.docNo || '').localeCompare(String(b.docNo || '')));
+        html += `
+        <tr class="sl-bb-detail"><td></td><td colspan="6">
+          <table class="sl-bb-docs">
+            <thead><tr><th>날짜</th><th>전표No.</th><th>품목</th><th style="text-align:right">공급가액</th><th style="text-align:right">부가세</th><th style="text-align:right">합계</th></tr></thead>
+            <tbody>
+              ${docs.map((d) => `
+              <tr>
+                <td>${escapeHtml(d.date || '')}</td>
+                <td>${d.docNo ? `<span class="sl-docno-link">${escapeHtml(d.docNo)}</span>` : ''}</td>
+                <td>${escapeHtml(d.item || '')}${d.itemCount > 1 ? ` 외 ${d.itemCount - 1}건` : ''}</td>
+                <td style="text-align:right">${num(d.subtotal)}</td>
+                <td style="text-align:right">${num(d.vat)}</td>
+                <td style="text-align:right">${num(d.total)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+          ${g.buyerId ? `<div class="btn-row" style="margin-top:8px">
+            <button type="button" data-bb-act="pdf" data-buyer="${escapeHtml(g.buyerId)}" style="width:auto">이 기간 원장 PDF</button>
+            <button type="button" data-bb-act="excel" data-buyer="${escapeHtml(g.buyerId)}" style="width:auto">엑셀로 내보내기</button>
+          </div>` : ''}
+        </td></tr>`;
+      }
+      return html;
+    }).join('');
+    box.innerHTML = `
+      <div class="sl-bb-caption">${escapeHtml(periodText)} · 거래처 ${list.length}곳 · 전표 ${sum.docs}건 — 줄을 누르면 그 거래처의 전표가 펼쳐집니다</div>
+      <div class="sl-bb-scroll">
+        <table class="te-table sl-bb-table">
+          <thead><tr>
+            <th style="text-align:center">No.</th><th>거래처</th><th>사업자번호</th><th style="text-align:right">전표 수</th>
+            <th style="text-align:right">공급가액</th><th style="text-align:right">부가세</th><th style="text-align:right">합계</th>
+          </tr></thead>
+          <tbody>${body}</tbody>
+          <tfoot><tr class="te-total-row">
+            <td></td><td>합계 (${list.length}곳)</td><td></td>
+            <td style="text-align:right">${sum.docs}</td>
+            <td style="text-align:right">${num(sum.subtotal)}</td>
+            <td style="text-align:right">${num(sum.vat)}</td>
+            <td style="text-align:right">₩${num(sum.total)}</td>
+          </tr></tfoot>
+        </table>
+      </div>`;
   }
 
   /** 표에서 전표(행)를 클릭하면 표 바로 아래 카드에 상세 내역을 펼쳐 보여준다

@@ -54,6 +54,7 @@ const TableEngine = (() => {
    * @param {string} [opts.dateField='date'] - 기간 필터에 사용할 데이터 필드
    * @param {string[]} [opts.searchFields=[]] - 텍스트 검색 대상 필드 목록
    * @param {(row:object)=>string} [opts.rowActions] - 각 행 끝에 붙일 버튼 HTML (직접 escapeHtml 처리 책임은 호출자에게 있음)
+   * @param {boolean} [opts.monthPick=false] - 기간 칸 옆에 「월 선택」 칸을 둔다. 달을 고르면 그 달 1일~말일로 바로 조회한다
    * @param {string[]} [opts.defaultActiveCols] - 처음 상태에서 보여줄 칼럼 key 목록 (생략 시 전체)
    */
   function create(tableId, opts) {
@@ -139,7 +140,11 @@ const TableEngine = (() => {
     applyFixedHeight(state);
     syncYearSelect(state);
     return {
-      render: (data) => { state.rawData = data; pruneSelection(state); syncYearSelect(state); renderRows(state); }
+      render: (data) => { state.rawData = data; pruneSelection(state); syncYearSelect(state); renderRows(state); },
+      /** 지금 적용된 기간 (조회를 누른 값) */
+      getRange: () => ({ dateFrom: state.dateFrom, dateTo: state.dateTo }),
+      /** 지금 검색·기간에 걸린 줄 */
+      getFiltered: () => filterData(state)
     };
   }
 
@@ -169,6 +174,7 @@ const TableEngine = (() => {
       toolbarHtml += `
         <div class="te-date-range">
           <select class="te-year" data-role="year"></select>
+          ${opts.monthPick ? '<input type="month" class="te-date te-month" data-role="month" title="월 선택 — 그 달 1일~말일로 바로 조회" aria-label="월 선택">' : ''}
           <input type="date" class="te-date" data-role="date-from">
           <span class="te-date-sep">~</span>
           <input type="date" class="te-date" data-role="date-to">
@@ -287,6 +293,7 @@ const TableEngine = (() => {
         state.dateFrom = dateFrom ? dateFrom.value : '';
         state.dateTo = dateTo ? dateTo.value : '';
         syncYearSelect(state);
+        syncMonthInput(state);
         clearSelection(state);
         renderRows(state);
       });
@@ -308,12 +315,45 @@ const TableEngine = (() => {
         }
         if (dateFrom) dateFrom.value = state.dateFrom;
         if (dateTo) dateTo.value = state.dateTo;
+        syncMonthInput(state);
         clearSelection(state);
         renderRows(state); // 연도 선택은 한 번의 완결된 동작이라 바로 적용
       });
     }
+    // 월 선택: 달을 고르면 그 달 1일~말일을 채우고 바로 조회한다 (세금계산서용 월 마감 조회)
+    const monthInput = wrap.querySelector('[data-role="month"]');
+    if (monthInput) {
+      monthInput.addEventListener('change', () => {
+        const m = /^(\d{4})-(\d{2})$/.exec(monthInput.value);
+        if (!m) return;
+        const lastDay = new Date(Number(m[1]), Number(m[2]), 0).getDate(); // 다음 달 0일 = 이 달 말일
+        state.dateFrom = `${m[1]}-${m[2]}-01`;
+        state.dateTo = `${m[1]}-${m[2]}-${String(lastDay).padStart(2, '0')}`;
+        if (dateFrom) dateFrom.value = state.dateFrom;
+        if (dateTo) dateTo.value = state.dateTo;
+        syncYearSelect(state);
+        clearSelection(state);
+        renderRows(state);
+      });
+      syncMonthInput(state);
+    }
 
     wrap.querySelector('[data-role="settings"]').addEventListener('click', () => openColSettings(state));
+  }
+
+  /** 지금 기간이 어느 달의 1일~말일(이번 달이면 오늘까지도)과 같으면 월 선택 칸에
+   * 그 달을 보여 주고, 아니면 비운다. */
+  function syncMonthInput(state) {
+    const monthInput = state.rootEl && state.rootEl.querySelector('[data-role="month"]');
+    if (!monthInput) return;
+    const ym = (state.dateFrom || '').slice(0, 7);
+    const m = /^(\d{4})-(\d{2})$/.exec(ym);
+    let match = false;
+    if (m && state.dateFrom === `${ym}-01` && (state.dateTo || '').slice(0, 7) === ym) {
+      const lastDay = new Date(Number(m[1]), Number(m[2]), 0).getDate();
+      match = state.dateTo === `${ym}-${String(lastDay).padStart(2, '0')}` || state.dateTo === getTodayStr();
+    }
+    monthInput.value = match ? ym : '';
   }
 
   /** 실제 데이터에 존재하는 연도들로 연도 선택 드롭다운을 채우고,

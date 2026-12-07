@@ -22,6 +22,7 @@
 }
 .te-date { padding: 0 10px; }
 .te-year { padding: 0 10px; font-weight: 600; }
+.te-month { width: 150px; }
 .te-query-btn {
   height: var(--h-control); padding: 0 14px; border: 1px solid transparent; border-radius: var(--radius);
   background: var(--accent); color: var(--accent-fg); font-size: 13px; font-weight: 700; cursor: pointer;
@@ -160,6 +161,7 @@
   /* 예전엔 연도 선택(width:100%)이 같은 줄에서 날짜칸을 0px로 밀어내 입력이 불가능했다 */
   .te-date-range { display: grid; grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr); gap: 6px; width: 100%; }
   .te-year { grid-column: 1 / -1; width: 100%; font-size: 16px; }
+  .te-month { grid-column: 1 / -1; }
   .te-date { min-width: 0; width: 100%; font-size: 16px; padding: 0 8px; }
   .te-date-sep { text-align: center; }
   .te-query-btn { grid-column: 1 / -1; height: 42px; }
