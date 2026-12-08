@@ -27,6 +27,7 @@ let authInstance = null;
 let currentUser = null;      // { id, safeId }
 let companies = [];          // 이 계정이 관리하는 회사 목록
 let activeCoIdx = 0;
+let hiddenMenus = [];        // 이 계정이 꺼 둔 메뉴 id (모든 기기 공통)
 
 let manualLoginInProgress = false; // doLogin/doRegister 진행 중엔 자동복원 로직이 끼어들지 않게 막는 플래그
 let authReadyFired = false;
@@ -58,6 +59,7 @@ function applyUserDoc(safeId, data) {
   currentUser = { id: data.displayId || safeId, safeId };
   companies = data.companies || [];
   activeCoIdx = data.activeCoIdx || 0;
+  hiddenMenus = Array.isArray(data.hiddenMenus) ? data.hiddenMenus.slice() : [];
 }
 
 // ── 초기화 / 자동 복원 ──────────────────────────────────────
@@ -204,6 +206,7 @@ async function doLogout() {
   currentUser = null;
   companies = [];
   activeCoIdx = 0;
+  hiddenMenus = [];
 }
 
 /** 회사 목록/현재 선택 회사를 Firestore에 저장합니다. */
@@ -225,5 +228,15 @@ window.curCompanyId = curCompanyId;
 window.doRegister = doRegister;
 window.doLogin = doLogin;
 window.doLogout = doLogout;
+/** 메뉴 켜기/끄기(계정 공통)를 저장합니다. */
+async function saveHiddenMenus(ids) {
+  hiddenMenus = ids.slice();
+  if (!currentUser) return;
+  await updateDoc('users', currentUser.safeId, { hiddenMenus });
+}
+function getHiddenMenus() { return hiddenMenus.slice(); }
+
 window.saveUserMeta = saveUserMeta;
+window.saveHiddenMenus = saveHiddenMenus;
+window.getHiddenMenus = getHiddenMenus;
 window.getAuthState = getAuthState;

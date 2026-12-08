@@ -19,6 +19,9 @@
 
 const LayoutShell = (() => {
   let menuItems = [];      // [{ id, label, icon }]
+  let toggleMenuIds = [];  // 켜고 끌 수 있는 메뉴 id
+  let hiddenMenuIds = [];  // 지금 꺼 둔 메뉴 id
+  let onMenuToggleCb = null;
   let onNavigateCb = null;
   let onCompanySwitchCb = null;
   let onLogoutCb = null;
@@ -53,6 +56,8 @@ const LayoutShell = (() => {
 
     menuItems = applySavedMenuOrder(opts.menuItems);
     onNavigateCb = opts.onNavigate;
+    toggleMenuIds = opts.toggleMenus || [];
+    onMenuToggleCb = opts.onMenuToggle || null;
     onCompanySwitchCb = opts.onCompanySwitch;
     onLogoutCb = opts.onLogout;
 
@@ -133,11 +138,24 @@ const LayoutShell = (() => {
     `);
 
     const menuEl = document.getElementById('ls-menu');
+    // 켜고 끌 수 있는 메뉴(대시보드·일별현황)는 글자 오른쪽에 스위치가 붙는다.
+    // 끄면 메뉴에서 사라지고, 다시 켜는 곳은 설정 화면이다.
     menuEl.innerHTML = menuItems.map((m) => `
       <button class="ls-menu-item" data-panel="${m.id}" title="${escapeHtml(m.label)}">
-        ${uiIcon(m.id, 'ls-menu-icon')}<span class="ls-menu-label">${escapeHtml(m.label)}</span>
+        ${uiIcon(m.id, 'ls-menu-icon')}<span class="ls-menu-label">${escapeHtml(m.label)}</span>${toggleMenuIds.includes(m.id)
+          ? `<span class="ls-menu-switch" role="switch" aria-checked="true" tabindex="0" data-menu-switch="${m.id}" title="${escapeHtml(m.label)} 끄기 (다시 켜기는 설정에서)"></span>`
+          : ''}
       </button>
     `).join('');
+    menuEl.querySelectorAll('.ls-menu-switch').forEach((sw) => {
+      const off = (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (onMenuToggleCb) onMenuToggleCb(sw.getAttribute('data-menu-switch'), false);
+      };
+      sw.addEventListener('click', off);
+      sw.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') off(e); });
+    });
     menuEl.querySelectorAll('.ls-menu-item').forEach((btn) => {
       btn.addEventListener('click', () => {
         // 드래그로 순서를 옮긴 직후에는 클릭(=화면 전환)으로 취급하지 않는다.
@@ -267,6 +285,22 @@ const LayoutShell = (() => {
     });
   }
 
+  /** 꺼 둔 메뉴를 숨긴다. 보고 있던 화면이 꺼지면 첫 번째 보이는 메뉴로 옮긴다. */
+  function setHiddenMenus(ids) {
+    hiddenMenuIds = (ids || []).filter((id) => toggleMenuIds.includes(id));
+    document.querySelectorAll('.ls-menu-item').forEach((btn) => {
+      btn.classList.toggle('ls-menu-off', hiddenMenuIds.includes(btn.getAttribute('data-panel')));
+    });
+    if (currentPanelId && hiddenMenuIds.includes(currentPanelId)) {
+      const first = firstVisibleMenu();
+      if (first) navigate(first.id);
+    }
+  }
+
+  function firstVisibleMenu() {
+    return menuItems.find((m) => !hiddenMenuIds.includes(m.id));
+  }
+
   /** 화면 전환: 사이드바 메뉴 클릭 시 해당 패널만 보이게 하고, 콜백을 호출합니다. */
   function navigate(panelId) {
     currentPanelId = panelId;
@@ -295,7 +329,8 @@ const LayoutShell = (() => {
   function showMainApp() {
     document.getElementById('ls-login').style.display = 'none';
     document.getElementById('ls-app').style.display = 'flex';
-    if (!currentPanelId && menuItems[0]) navigate(menuItems[0].id);
+    const first = firstVisibleMenu();
+    if ((!currentPanelId || hiddenMenuIds.includes(currentPanelId)) && first) navigate(first.id);
   }
 
   function showLoginScreen() {
@@ -617,7 +652,7 @@ const LayoutShell = (() => {
   }
 
   return {
-    init, navigate, registerPanel, showMainApp, showLoginScreen,
+    init, navigate, registerPanel, showMainApp, showLoginScreen, setHiddenMenus,
     setLoginError, renderCompanyTabs, updateSyncStatus, renderThemeToggleIcon, activeCompanyName
   };
 })();

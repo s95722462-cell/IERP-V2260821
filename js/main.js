@@ -38,6 +38,23 @@ const MENU_ITEMS = [
   { id: 'settings', label: '설정' }
 ];
 
+// 켜고 끌 수 있는 메뉴. 끈 상태는 계정에 저장돼 모든 기기에 적용된다.
+const TOGGLE_MENUS = ['dashboard', 'daily'];
+
+async function setMenuShown(id, on) {
+  const hidden = getHiddenMenus().filter((x) => x !== id);
+  if (!on) hidden.push(id);
+  const saving = saveHiddenMenus(hidden); // 값은 바로 바뀌고, 저장만 기다린다
+  LayoutShell.setHiddenMenus(hidden);
+  SettingsModule.renderMenuToggles();
+  try {
+    await saving;
+  } catch (e) {
+    alert('메뉴 설정을 저장하지 못했습니다: ' + e.message);
+  }
+}
+window.setMenuShown = setMenuShown;
+
 const ALL_MODULES = [
   CustomersModule, ProductsModule, SalesModule, PurchaseModule,
   StockModule, DailyModule, DashboardModule, SettingsModule, DataImportModule
@@ -50,6 +67,8 @@ function initApp() {
   LayoutShell.init({
     appName: 'iERP',
     menuItems: MENU_ITEMS,
+    toggleMenus: TOGGLE_MENUS,
+    onMenuToggle: (id, on) => setMenuShown(id, on),
     onNavigate: () => { /* 필요 시 화면별 후처리 */ },
     onCompanySwitch: async (idx) => {
       activeCoIdx = idx;
@@ -108,6 +127,8 @@ function initApp() {
  */
 function afterLoginSuccess() {
   restartAllListeners();
+  LayoutShell.setHiddenMenus(getHiddenMenus());
+  SettingsModule.renderMenuToggles();
   LayoutShell.showMainApp();
   LayoutShell.renderCompanyTabs(companies, activeCoIdx);
   SettingsModule.renderCompanyList();

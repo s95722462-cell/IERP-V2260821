@@ -41,6 +41,12 @@ const SettingsModule = (() => {
       </div>
 
       <div class="card" style="margin-top:16px">
+        <div class="card-title">메뉴 켜기 / 끄기</div>
+        <div style="font-size:12px;color:var(--text2);margin-bottom:10px">끈 메뉴는 왼쪽 메뉴에서 사라집니다. 이 계정으로 들어간 모든 기기에 적용됩니다(다른 기기는 새로 열 때 반영). 메뉴 글자 오른쪽 스위치로도 끌 수 있고, 다시 켜는 곳은 여기입니다.</div>
+        <div id="st-menu-toggles" style="display:flex;gap:18px;flex-wrap:wrap"></div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
         <div class="card-title">화면 설정</div>
         <div style="font-size:12px;color:var(--text2);margin-bottom:10px">화면 색 방향을 고릅니다. 이 기기(브라우저)에만 저장되며 명세서 인쇄·PDF에는 영향이 없습니다.</div>
         <div class="palette-picker" id="st-palette" role="radiogroup" aria-label="화면 색 방향">
@@ -75,6 +81,10 @@ const SettingsModule = (() => {
     document.getElementById('st-account-form').addEventListener('submit', (e) => { e.preventDefault(); changePassword(); });
     document.getElementById('st-add-co').addEventListener('click', addCompany);
     document.getElementById('st-theme-toggle').addEventListener('change', toggleTheme);
+    document.getElementById('st-menu-toggles').addEventListener('change', (e) => {
+      const id = e.target.getAttribute('data-menu-toggle');
+      if (id) window.setMenuShown(id, e.target.checked);
+    });
     document.getElementById('st-export-btn').addEventListener('click', exportJson);
     document.getElementById('st-restore-btn').addEventListener('click', () => document.getElementById('st-restore-file').click());
     document.getElementById('st-restore-file').addEventListener('change', handleRestoreFile);
@@ -265,6 +275,17 @@ const SettingsModule = (() => {
     if (window.onCompanySwitched) window.onCompanySwitched();
   }
 
+  /** 켜고 끌 수 있는 메뉴(대시보드·일별현황)의 지금 상태를 체크 칸으로 그린다. */
+  function renderMenuToggles() {
+    const el = document.getElementById('st-menu-toggles');
+    if (!el) return;
+    const hidden = getHiddenMenus();
+    const labels = { dashboard: '대시보드', daily: '일별현황' };
+    el.innerHTML = Object.keys(labels).map((id) => `
+      <label class="ls-chk"><input type="checkbox" data-menu-toggle="${id}" ${hidden.includes(id) ? '' : 'checked'}> ${labels[id]}</label>
+    `).join('');
+  }
+
   /** 상단바에도 같은 다크모드 토글이 생겨서(layout-shell.js), 그쪽과 항상
    * 같은 상태를 유지하도록 공용 함수(applyTheme, security.js)로 통일했다. */
   function toggleTheme() {
@@ -452,7 +473,7 @@ const SettingsModule = (() => {
     }
   }
 
-  return { init, renderCompanyList, getFiscalYear, scheduleAutoBackup };
+  return { init, renderCompanyList, renderMenuToggles, getFiscalYear, scheduleAutoBackup };
 })();
 
 window.SettingsModule = SettingsModule;

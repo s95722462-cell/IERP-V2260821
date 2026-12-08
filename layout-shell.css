@@ -279,3 +279,19 @@
   }
   .ls-mobile-backdrop.open { opacity: 1; pointer-events: auto; }
 }
+
+/* ── 메뉴 켜기/끄기 스위치 (대시보드·일별현황 글자 오른쪽) ── */
+.ls-menu-item.ls-menu-off { display: none; }
+.ls-menu-switch {
+  position: relative; flex-shrink: 0; margin-left: auto; width: 28px; height: 16px;
+  border-radius: 999px; background: var(--sb-active-icon); cursor: pointer; opacity: .8;
+  transition: opacity .15s ease;
+}
+.ls-menu-switch::after {
+  content: ''; position: absolute; top: 2px; right: 2px; width: 12px; height: 12px;
+  border-radius: 50%; background: #fff;
+}
+.ls-menu-item:hover .ls-menu-switch, .ls-menu-switch:focus-visible { opacity: 1; }
+.ls-sidebar.collapsed .ls-menu-switch { display: none; }
+/* 휴대폰 메뉴는 큰 타일이라 스위치를 두지 않는다 — 설정 화면에서 켜고 끈다 */
+@media (max-width: 768px) { .ls-menu-switch { display: none; } }

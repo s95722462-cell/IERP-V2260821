@@ -1463,3 +1463,35 @@ test('거래처 가져오기: 이미 있는 거래처는 빈 칸만 채우고(�
   expect(msg2).not.toContain('빈 칸 채움');
   expect(await dump(page, 'customers')).toHaveLength(3);
 });
+
+test('대시보드·일별현황은 메뉴 옆 스위치로 끄고 설정에서 다시 켠다 (계정에 저장)', async ({ page }) => {
+  await boot(page);
+  const item = (id) => page.locator(`.ls-menu-item[data-panel="${id}"]`);
+  await expect(item('dashboard').locator('.ls-menu-switch')).toBeVisible();
+  await expect(item('daily').locator('.ls-menu-switch')).toBeVisible();
+  await expect(item('sales').locator('.ls-menu-switch')).toHaveCount(0);
+
+  // 보고 있던 대시보드를 끄면 메뉴에서 사라지고 다음 메뉴로 옮겨 간다
+  await nav(page, 'dashboard');
+  await item('dashboard').locator('.ls-menu-switch').click();
+  await expect(item('dashboard')).toBeHidden();
+  await expect(page.locator('#panel-dashboard')).not.toHaveClass(/active/);
+  await expect(page.locator('#panel-daily')).toHaveClass(/active/);
+  expect(await page.evaluate(() => getHiddenMenus())).toEqual(['dashboard']);
+
+  // 설정 화면에서 일별현황도 끄고, 대시보드는 다시 켠다
+  await nav(page, 'settings');
+  await expect(page.locator('[data-menu-toggle="dashboard"]')).not.toBeChecked();
+  await page.locator('[data-menu-toggle="daily"]').uncheck();
+  await expect(item('daily')).toBeHidden();
+  await page.locator('[data-menu-toggle="dashboard"]').check();
+  await expect(item('dashboard')).toBeVisible();
+
+  // 계정 문서에 저장돼 있어 다시 로그인해도 그대로다
+  const saved = await page.evaluate(async () => {
+    const { currentUser } = getAuthState();
+    const doc = await getDocOnce('users', currentUser.safeId);
+    return doc.hiddenMenus;
+  });
+  expect(saved).toEqual(['daily']);
+});
