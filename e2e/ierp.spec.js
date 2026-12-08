@@ -1510,3 +1510,41 @@ test('대시보드·일별현황은 메뉴 옆 스위치로 끄면 화면 내용
   });
   expect(saved).toEqual(['daily']);
 });
+
+test('전표 복사: 상세의 「이 전표 복사」가 같은 거래처·품목으로 오늘 날짜 새 전표를 연다 (매출·매입)', async ({ page }) => {
+  await boot(page);
+  await addCustomer(page, '단골상사');
+  await addPurchase(page, { vendor: '단골상사', date: '2026-11-03', item: '복사품목', qty: 10, price: 500 });
+  await addSale(page, { buyer: '단골상사', date: '2026-11-05', item: '복사품목', qty: 3, price: 1000 });
+
+  // 매출: 지난달 전표를 열어 복사
+  await nav(page, 'sales');
+  await page.selectOption('#sl-list-card [data-role="year"]', '__all__');
+  await page.locator('#sl-list-card tbody tr td', { hasText: '단골상사' }).first().click();
+  await page.click('#sl-detail-copy');
+  await expect(page.locator('#sl-panel-title')).toContainText('매출 복사 등록');
+  await expect(page.locator('#sl-date')).toHaveValue(today());
+  await expect(page.locator('#sl-buyer-name')).toHaveValue('단골상사');
+  await expect(page.locator('#sl-items-container .ri-item').first()).toHaveValue('복사품목');
+  await expect(page.locator('#sl-items-container .ri-qty').first()).toHaveValue('3');
+  await expect(page.locator('#sl-save-btn')).toHaveText('저장');
+  await page.click('#sl-save-btn');
+  await expect(page.locator('#sl-panel-bg')).toBeHidden();
+  // 원본은 그대로, 새 전표가 하나 더 생긴다
+  await expect(page.locator('#sl-list-card tbody tr')).toHaveCount(2);
+  const sales = await page.evaluate(() => SalesModule.getCache().map((r) => [r.date, r.qty, r.unitPrice, r.docNo]));
+  expect(sales.map((s) => s[0]).sort()).toEqual(['2026-11-05', today()].sort());
+  expect(new Set(sales.map((s) => s[3])).size).toBe(2);
+
+  // 매입도 같다
+  await nav(page, 'purchase');
+  await page.selectOption('#pu-list-card [data-role="year"]', '__all__');
+  await page.locator('#pu-list-card tbody tr td', { hasText: '단골상사' }).first().click();
+  await page.click('#pu-detail-copy');
+  await expect(page.locator('#pu-panel-title')).toContainText('매입 복사 등록');
+  await expect(page.locator('#pu-date')).toHaveValue(today());
+  await expect(page.locator('#pu-items-container .ri-qty').first()).toHaveValue('10');
+  await page.click('#pu-save-btn');
+  await expect(page.locator('#pu-panel-bg')).toBeHidden();
+  await expect(page.locator('#pu-list-card tbody tr')).toHaveCount(2);
+});

@@ -521,6 +521,22 @@ const PurchaseModule = (() => {
 
   /** 표에서 전표(행)를 클릭하면 표 바로 아래 카드에 상세 내역을 펼쳐 보여준다
    * (모달 대신 인라인 표시 — daily.js에서 부르는 openDetailModal과는 별개). */
+  /** 전표를 복사해 새 전표로 연다 — 거래처·품목·수량·단가는 그대로, 날짜는 오늘,
+   * 전표번호는 저장할 때 새로 붙는다. 매달 같은 거래를 다시 넣을 때 쓴다. */
+  function startCopy(docNo) {
+    const group = cache.filter((r) => r.docNo === docNo);
+    if (!group.length) return;
+    resetForm();
+    CustomersModule.setSearchableSelectValue('pu-vendor-name', 'pu-vendor', group[0].vendorId || '');
+    document.getElementById('pu-memo').value = group[0].memo || '';
+    document.getElementById('pu-items-container').innerHTML = '';
+    group.forEach((r) => addRow(r));
+    document.getElementById('pu-panel-title').textContent = '매입 복사 등록 (원본 ' + docNo + ')';
+    recalcTotal();
+    openPanel();
+    document.getElementById('pu-date').focus();
+  }
+
   function showDetailPanel(docNo) {
     if (!docNo) return;
     const group = cache.filter((r) => r.docNo === docNo);
@@ -549,8 +565,12 @@ const PurchaseModule = (() => {
       <div class="sl-doc-totals" style="margin-top:8px">
         공급가액 ${totals.subtotal.toLocaleString()} + 부가세(10%) ${totals.vat.toLocaleString()} = 합계 ${totals.total.toLocaleString()}
       </div>
+      <div class="btn-row" style="margin-top:12px">
+        <button id="pu-detail-copy" style="width:auto" title="같은 공급업체·품목으로 오늘 날짜 새 전표를 엽니다">이 전표 복사</button>
+      </div>
     `;
     panel.style.display = 'block';
+    document.getElementById('pu-detail-copy').addEventListener('click', () => startCopy(docNo));
     document.getElementById('pu-detail-close').addEventListener('click', () => { panel.style.display = 'none'; openDetailDocNo = null; });
     panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
