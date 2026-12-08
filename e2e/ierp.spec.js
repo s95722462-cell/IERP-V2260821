@@ -1464,28 +1464,43 @@ test('거래처 가져오기: 이미 있는 거래처는 빈 칸만 채우고(�
   expect(await dump(page, 'customers')).toHaveLength(3);
 });
 
-test('대시보드·일별현황은 메뉴 옆 스위치로 끄고 설정에서 다시 켠다 (계정에 저장)', async ({ page }) => {
+test('대시보드·일별현황은 메뉴 옆 스위치로 끄면 화면 내용만 가려지고, 같은 스위치로 다시 켠다 (계정에 저장)', async ({ page }) => {
   await boot(page);
   const item = (id) => page.locator(`.ls-menu-item[data-panel="${id}"]`);
-  await expect(item('dashboard').locator('.ls-menu-switch')).toBeVisible();
-  await expect(item('daily').locator('.ls-menu-switch')).toBeVisible();
+  const sw = (id) => item(id).locator('.ls-menu-switch');
+  await expect(sw('dashboard')).toHaveAttribute('aria-checked', 'true');
+  await expect(sw('daily')).toBeVisible();
   await expect(item('sales').locator('.ls-menu-switch')).toHaveCount(0);
 
-  // 보고 있던 대시보드를 끄면 메뉴에서 사라지고 다음 메뉴로 옮겨 간다
+  // 끄면 메뉴는 그대로 있고, 그 화면의 내용만 안 보인다
   await nav(page, 'dashboard');
-  await item('dashboard').locator('.ls-menu-switch').click();
-  await expect(item('dashboard')).toBeHidden();
-  await expect(page.locator('#panel-dashboard')).not.toHaveClass(/active/);
-  await expect(page.locator('#panel-daily')).toHaveClass(/active/);
+  await expect(page.locator('#panel-dashboard .kpi-grid, #panel-dashboard .card').first()).toBeVisible();
+  await sw('dashboard').click();
+  await expect(item('dashboard')).toBeVisible();
+  await expect(sw('dashboard')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('#panel-dashboard')).toHaveClass(/active/);
+  await expect(page.locator('#panel-dashboard')).toHaveClass(/ls-panel-off/);
+  await expect(page.locator('#panel-dashboard .card').first()).toBeHidden();
   expect(await page.evaluate(() => getHiddenMenus())).toEqual(['dashboard']);
 
-  // 설정 화면에서 일별현황도 끄고, 대시보드는 다시 켠다
+  // 다른 화면은 그대로 보이고, 꺼 둔 메뉴를 눌러도 내용은 안 나온다
+  await nav(page, 'daily');
+  await expect(page.locator('#daily-list-card')).toBeVisible();
+  await item('dashboard').click();
+  await expect(page.locator('#panel-dashboard .card').first()).toBeHidden();
+
+  // 같은 스위치로 다시 켠다
+  await sw('dashboard').click();
+  await expect(sw('dashboard')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#panel-dashboard .card').first()).toBeVisible();
+
+  // 설정 화면의 체크 칸도 같은 값이다
   await nav(page, 'settings');
-  await expect(page.locator('[data-menu-toggle="dashboard"]')).not.toBeChecked();
+  await expect(page.locator('[data-menu-toggle="dashboard"]')).toBeChecked();
   await page.locator('[data-menu-toggle="daily"]').uncheck();
-  await expect(item('daily')).toBeHidden();
-  await page.locator('[data-menu-toggle="dashboard"]').check();
-  await expect(item('dashboard')).toBeVisible();
+  await expect(sw('daily')).toHaveAttribute('aria-checked', 'false');
+  await nav(page, 'daily');
+  await expect(page.locator('#daily-list-card')).toBeHidden();
 
   // 계정 문서에 저장돼 있어 다시 로그인해도 그대로다
   const saved = await page.evaluate(async () => {

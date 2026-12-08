@@ -42,7 +42,7 @@ const SettingsModule = (() => {
 
       <div class="card" style="margin-top:16px">
         <div class="card-title">메뉴 켜기 / 끄기</div>
-        <div style="font-size:12px;color:var(--text2);margin-bottom:10px">끈 메뉴는 왼쪽 메뉴에서 사라집니다. 이 계정으로 들어간 모든 기기에 적용됩니다(다른 기기는 새로 열 때 반영). 메뉴 글자 오른쪽 스위치로도 끌 수 있고, 다시 켜는 곳은 여기입니다.</div>
+        <div style="font-size:12px;color:var(--text2);margin-bottom:10px">끈 메뉴는 눌러도 화면 내용이 나오지 않습니다(메뉴는 그 자리에 남습니다). 이 계정으로 들어간 모든 기기에 적용됩니다(다른 기기는 새로 열 때 반영). 왼쪽 메뉴 글자 오른쪽 스위치로도 켜고 끌 수 있습니다.</div>
         <div id="st-menu-toggles" style="display:flex;gap:18px;flex-wrap:wrap"></div>
       </div>
 

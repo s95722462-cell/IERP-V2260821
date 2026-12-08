@@ -139,11 +139,11 @@ const LayoutShell = (() => {
 
     const menuEl = document.getElementById('ls-menu');
     // 켜고 끌 수 있는 메뉴(대시보드·일별현황)는 글자 오른쪽에 스위치가 붙는다.
-    // 끄면 메뉴에서 사라지고, 다시 켜는 곳은 설정 화면이다.
+    // 끄면 메뉴는 그 자리에 남고 화면 내용만 가려진다. 같은 스위치로 다시 켠다.
     menuEl.innerHTML = menuItems.map((m) => `
       <button class="ls-menu-item" data-panel="${m.id}" title="${escapeHtml(m.label)}">
         ${uiIcon(m.id, 'ls-menu-icon')}<span class="ls-menu-label">${escapeHtml(m.label)}</span>${toggleMenuIds.includes(m.id)
-          ? `<span class="ls-menu-switch" role="switch" aria-checked="true" tabindex="0" data-menu-switch="${m.id}" title="${escapeHtml(m.label)} 끄기 (다시 켜기는 설정에서)"></span>`
+          ? `<span class="ls-menu-switch" role="switch" aria-checked="true" tabindex="0" data-menu-switch="${m.id}" title="${escapeHtml(m.label)} 화면 켜기/끄기"></span>`
           : ''}
       </button>
     `).join('');
@@ -151,7 +151,8 @@ const LayoutShell = (() => {
       const off = (e) => {
         e.stopPropagation();
         e.preventDefault();
-        if (onMenuToggleCb) onMenuToggleCb(sw.getAttribute('data-menu-switch'), false);
+        const id = sw.getAttribute('data-menu-switch');
+        if (onMenuToggleCb) onMenuToggleCb(id, hiddenMenuIds.includes(id)); // 꺼져 있으면 켠다
       };
       sw.addEventListener('click', off);
       sw.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') off(e); });
@@ -285,20 +286,19 @@ const LayoutShell = (() => {
     });
   }
 
-  /** 꺼 둔 메뉴를 숨긴다. 보고 있던 화면이 꺼지면 첫 번째 보이는 메뉴로 옮긴다. */
+  /** 꺼 둔 메뉴는 그 자리에 남기고(스위치만 꺼진 모양), 화면 내용을 가린다. */
   function setHiddenMenus(ids) {
     hiddenMenuIds = (ids || []).filter((id) => toggleMenuIds.includes(id));
     document.querySelectorAll('.ls-menu-item').forEach((btn) => {
-      btn.classList.toggle('ls-menu-off', hiddenMenuIds.includes(btn.getAttribute('data-panel')));
+      const off = hiddenMenuIds.includes(btn.getAttribute('data-panel'));
+      btn.classList.toggle('ls-menu-off', off);
+      const sw = btn.querySelector('.ls-menu-switch');
+      if (sw) sw.setAttribute('aria-checked', off ? 'false' : 'true');
     });
-    if (currentPanelId && hiddenMenuIds.includes(currentPanelId)) {
-      const first = firstVisibleMenu();
-      if (first) navigate(first.id);
-    }
-  }
-
-  function firstVisibleMenu() {
-    return menuItems.find((m) => !hiddenMenuIds.includes(m.id));
+    toggleMenuIds.forEach((id) => {
+      const panel = document.getElementById('panel-' + id);
+      if (panel) panel.classList.toggle('ls-panel-off', hiddenMenuIds.includes(id));
+    });
   }
 
   /** 화면 전환: 사이드바 메뉴 클릭 시 해당 패널만 보이게 하고, 콜백을 호출합니다. */
@@ -329,8 +329,7 @@ const LayoutShell = (() => {
   function showMainApp() {
     document.getElementById('ls-login').style.display = 'none';
     document.getElementById('ls-app').style.display = 'flex';
-    const first = firstVisibleMenu();
-    if ((!currentPanelId || hiddenMenuIds.includes(currentPanelId)) && first) navigate(first.id);
+    if (!currentPanelId && menuItems[0]) navigate(menuItems[0].id);
   }
 
   function showLoginScreen() {

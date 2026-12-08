@@ -280,18 +280,30 @@
   .ls-mobile-backdrop.open { opacity: 1; pointer-events: auto; }
 }
 
-/* ── 메뉴 켜기/끄기 스위치 (대시보드·일별현황 글자 오른쪽) ── */
-.ls-menu-item.ls-menu-off { display: none; }
+/* ── 메뉴 켜기/끄기 스위치 (대시보드·일별현황 글자 오른쪽) ──
+   끈 메뉴는 그 자리에 남고, 그 화면의 내용만 가린다. */
 .ls-menu-switch {
   position: relative; flex-shrink: 0; margin-left: auto; width: 28px; height: 16px;
   border-radius: 999px; background: var(--sb-active-icon); cursor: pointer; opacity: .8;
-  transition: opacity .15s ease;
+  transition: opacity .15s ease, background .15s ease;
 }
 .ls-menu-switch::after {
   content: ''; position: absolute; top: 2px; right: 2px; width: 12px; height: 12px;
-  border-radius: 50%; background: #fff;
+  border-radius: 50%; background: #fff; transition: right .15s ease;
 }
+.ls-menu-switch[aria-checked="false"] { background: var(--border-strong); }
+.ls-menu-switch[aria-checked="false"]::after { right: 14px; }
 .ls-menu-item:hover .ls-menu-switch, .ls-menu-switch:focus-visible { opacity: 1; }
+.ls-menu-item.ls-menu-off .ls-menu-label, .ls-menu-item.ls-menu-off .ls-menu-icon { opacity: .45; }
 .ls-sidebar.collapsed .ls-menu-switch { display: none; }
 /* 휴대폰 메뉴는 큰 타일이라 스위치를 두지 않는다 — 설정 화면에서 켜고 끈다 */
 @media (max-width: 768px) { .ls-menu-switch { display: none; } }
+
+.ls-panel.ls-panel-off > * { display: none !important; }
+.ls-panel.ls-panel-off.active::before {
+  content: '꺼 둔 화면입니다.\A왼쪽 메뉴의 스위치(휴대폰은 설정 화면)를 켜면 보입니다.';
+  display: block; white-space: pre-line; text-align: center; line-height: 1.8;
+  margin: 80px auto 0; padding: 32px 20px; max-width: 420px;
+  color: var(--text2); font-size: 14px;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-md);
+}
