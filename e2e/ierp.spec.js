@@ -1596,3 +1596,23 @@ test('매출·매입 내역: 조회 옆 엑셀받기는 조회된 줄을 품목�
   expect(p[4][ph.indexOf('단가')]).toBe(700);
   expect(p[5][ph.indexOf('공급가액')]).toBe(2800);
 });
+
+test('매출 내역 조회 줄: 휴대폰 세로·가로·좁은 창에서 조회·엑셀받기가 카드 밖으로 나가지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await boot(page);
+  await nav(page, 'sales');
+  for (const vp of [{ width: 844, height: 390 }, { width: 1000, height: 700 }, { width: 1100, height: 700 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(vp);
+    const r = await page.evaluate(() => {
+      const card = document.getElementById('sl-list-card').getBoundingClientRect();
+      const box = (sel) => document.querySelector('#sl-list-card ' + sel).getBoundingClientRect();
+      const q = box('[data-role="query"]'), x = box('[data-role="excel"]'), to = box('[data-role="date-to"]');
+      return { cardRight: card.right, cardLeft: card.left, q: q.right, x: x.right, to: to.right, qh: q.height, doc: document.documentElement.scrollWidth, win: window.innerWidth };
+    });
+    expect(r.x, `엑셀받기 ${vp.width}`).toBeLessThanOrEqual(r.cardRight + 0.5);
+    expect(r.q, `조회 ${vp.width}`).toBeLessThanOrEqual(r.cardRight + 0.5);
+    expect(r.to, `종료일 ${vp.width}`).toBeLessThanOrEqual(r.cardRight + 0.5);
+    expect(r.cardRight, `카드 ${vp.width}`).toBeLessThanOrEqual(r.win + 0.5);
+    expect(r.qh, `조회 글자 한 줄 ${vp.width}`).toBeLessThan(50);
+  }
+});
