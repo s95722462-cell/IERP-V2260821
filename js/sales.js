@@ -267,6 +267,7 @@ const SalesModule = (() => {
       dateFilter: true,
       dateField: 'date',
       monthPick: true, // 달을 고르면 1일~말일로 바로 조회
+      excelExport: { title: '매출내역' }, // 조회 옆 「엑셀받기」 — 조회된 줄(품목·단가 포함) 그대로
       onFilterChange: () => { bbMessage = ''; bbWriteDate = ''; renderByBuyer(); }, // 검색·기간이 바뀌면 업체별 표도 같이 (작성일자는 새 기간의 말일로)
       totalCols: ['subtotal', 'vat', 'total'], // 표 맨 아래 합계 줄 (검색·기간 필터 결과 기준)
       searchFields: ['buyer', 'item', 'docNo'],

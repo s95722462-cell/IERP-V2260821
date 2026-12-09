@@ -28,6 +28,10 @@
   background: var(--accent); color: var(--accent-fg); font-size: 13px; font-weight: 700; cursor: pointer;
 }
 .te-query-btn:hover { background: var(--accent-hover); border-color: transparent; }
+.te-excel-btn {
+  height: var(--h-control); padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface, #fff); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; width: auto; white-space: nowrap;
+}
 .te-date-range { display: flex; align-items: center; gap: 6px; }
 .te-date-sep { color: var(--text3); }
 .te-settings-btn { margin-left: auto; }
@@ -165,6 +169,7 @@
   .te-date { min-width: 0; width: 100%; font-size: 16px; padding: 0 8px; }
   .te-date-sep { text-align: center; }
   .te-query-btn { grid-column: 1 / -1; height: 42px; }
+  .te-excel-btn { grid-column: 1 / -1; height: 42px; }
   .te-settings-btn { margin-left: 0 !important; width: 100% !important; }
   .te-bulk-del-btn { width: 100% !important; }
   /* 목록 제목줄로 옮겨진 항목설정 버튼은 아이콘만 */

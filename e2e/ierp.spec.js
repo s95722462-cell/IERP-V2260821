@@ -1548,3 +1548,51 @@ test('전표 복사: 상세의 「이 전표 복사」가 같은 거래처·품�
   await expect(page.locator('#pu-panel-bg')).toBeHidden();
   await expect(page.locator('#pu-list-card tbody tr')).toHaveCount(2);
 });
+
+test('매출·매입 내역: 조회 옆 엑셀받기는 조회된 줄을 품목·단가와 함께 내려받는다', async ({ page }) => {
+  await boot(page);
+  await addCustomer(page, '엑셀고객');
+  await addCustomer(page, '엑셀공급');
+  await addSale(page, { buyer: '엑셀고객', date: today(), item: '엑셀품A', qty: 2, price: 1500 });
+  await addSale(page, { buyer: '엑셀고객', date: today(), item: '다른품B', qty: 1, price: 9000 });
+  await nav(page, 'sales');
+  const read = async (dl) => {
+    const b64 = fs.readFileSync(await dl.path()).toString('base64');
+    return page.evaluate((s) => {
+      const wb = XLSX.read(s, { type: 'base64' });
+      return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+    }, b64);
+  };
+  const card = page.locator('#sl-list-card');
+  await card.locator('[data-role="search"]').fill('엑셀품');
+  await expect(card.locator('.te-table tfoot').first()).toContainText('합계 (1건)');
+  const [dl] = await Promise.all([page.waitForEvent('download'), card.locator('[data-role="excel"]').click()]);
+  expect(dl.suggestedFilename()).toMatch(/^매출내역_테스트상사_.*\.xlsx$/);
+  const aoa = await read(dl);
+  expect(aoa[0][0]).toBe('매출내역');
+  expect(aoa[1][0]).toContain('기간: ');
+  expect(aoa[2][0]).toBe('검색: 엑셀품');
+  const head = aoa[4];
+  expect(head.slice(0, 2)).toEqual(['No.', '전표No.']);
+  const col = (name) => head.indexOf(name);
+  expect(aoa[5][col('거래처')]).toBe('엑셀고객');
+  expect(aoa[5][col('품목명')]).toBe('엑셀품A');
+  expect(aoa[5][col('수량')]).toBe(2);
+  expect(aoa[5][col('단가')]).toBe(1500);
+  expect(aoa[5][col('공급가액')]).toBe(3000);
+  expect(aoa[6][col('공급가액')]).toBe(3000); // 합계 줄 (검색에 걸린 1건만)
+  expect(aoa.length).toBe(7);
+
+  await addPurchase(page, { vendor: '엑셀공급', date: today(), item: '매입품C', qty: 4, price: 700 });
+  await nav(page, 'purchase');
+  const pcard = page.locator('#pu-list-card');
+  const [dl2] = await Promise.all([page.waitForEvent('download'), pcard.locator('[data-role="excel"]').click()]);
+  expect(dl2.suggestedFilename()).toMatch(/^매입내역_테스트상사_.*\.xlsx$/);
+  const p = await read(dl2);
+  expect(p[0][0]).toBe('매입내역');
+  const ph = p[3];
+  expect(p[4][ph.indexOf('공급업체')]).toBe('엑셀공급');
+  expect(p[4][ph.indexOf('품목명')]).toBe('매입품C');
+  expect(p[4][ph.indexOf('단가')]).toBe(700);
+  expect(p[5][ph.indexOf('공급가액')]).toBe(2800);
+});

@@ -179,6 +179,7 @@ const TableEngine = (() => {
           <span class="te-date-sep">~</span>
           <input type="date" class="te-date" data-role="date-to">
           <button class="te-query-btn" data-role="query">${uiIcon('search')}조회</button>
+          ${opts.excelExport ? `<button type="button" class="te-excel-btn" data-role="excel" title="지금 조회된 내역을 엑셀로 받기">${uiIcon('dataimport')}엑셀받기</button>` : ''}
         </div>`;
     }
     if (opts.selectable) {
@@ -298,6 +299,8 @@ const TableEngine = (() => {
         renderRows(state);
       });
     }
+    const excelBtn = wrap.querySelector('[data-role="excel"]');
+    if (excelBtn) excelBtn.addEventListener('click', () => exportExcel(state));
     // Enter 키로도 조회되게 (날짜칸에서 바로 엔터 치는 사용자 습관 지원)
     [dateFrom, dateTo].forEach((el) => {
       if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') queryBtn?.click(); });
@@ -383,6 +386,47 @@ const TableEngine = (() => {
       `<option value="__all__">전체 기간</option>` +
       (selected === '' ? `<option value="" selected>직접 지정</option>` : '');
     yearSelect.value = selected || '';
+  }
+
+  /**
+   * 조회 옆 「엑셀받기」: 지금 검색·기간에 걸린 줄을, 화면에 켜 둔 칸과 정렬 그대로 엑셀로 내려받는다.
+   * opts.excelExport = { title:string, filename?:(range)=>string } 인 표에만 단추가 생긴다.
+   */
+  function exportExcel(state) {
+    const ex = state.opts.excelExport;
+    const rows = sortRows(state, filterData(state));
+    if (!rows.length) { alert('조회된 내역이 없습니다. 기간이나 검색어를 바꿔 보세요.'); return; }
+    const configs = getActiveConfigs(state).filter((c) => c.key !== '__no');
+    const numeric = configs.filter((c) => c.align === 'right');
+    const num = (v) => {
+      const n = typeof v === 'number' ? v : Number(String(v ?? '').replace(/,/g, ''));
+      return isNaN(n) ? 0 : n;
+    };
+    const out = rows.map((r, i) => {
+      const o = { 'No.': i + 1 };
+      configs.forEach((c) => { o[c.label] = c.align === 'right' ? num(r[c.key]) : (r[c.key] ?? ''); });
+      return o;
+    });
+    const totalCols = state.opts.totalCols || [];
+    const totalConfigs = configs.filter((c) => totalCols.includes(c.key));
+    if (totalConfigs.length) {
+      const sum = { 'No.': '' };
+      configs.forEach((c) => { sum[c.label] = ''; });
+      const firstText = configs.find((c) => c.align !== 'right');
+      if (firstText) sum[firstText.label] = `합계 (${rows.length}건)`;
+      totalConfigs.forEach((c) => { sum[c.label] = rows.reduce((a, r) => a + num(r[c.key]), 0); });
+      out.push(sum);
+    }
+    const range = `${state.dateFrom || '전체'} ~ ${state.dateTo || '전체'}`;
+    const titleLines = [ex.title, `기간: ${range}`];
+    if (state.searchText) titleLines.push(`검색: ${state.searchText}`);
+    const co = String((typeof companies !== 'undefined' && companies[activeCoIdx]?.company) || '')
+      .replace(/[\\/:*?"<>|\r\n\t]/g, ' ').replace(/\s+/g, ' ').trim();
+    const filename = ex.filename
+      ? ex.filename({ dateFrom: state.dateFrom, dateTo: state.dateTo })
+      : `${ex.title}${co ? '_' + co : ''}_${state.dateFrom || ''}~${state.dateTo || ''}.xlsx`;
+    ExcelIO.download(filename, out, ['No.', ...configs.map((c) => c.label)],
+      numeric.filter((c) => c.key !== 'qty').map((c) => c.label), titleLines);
   }
 
   function getActiveConfigs(state) {
