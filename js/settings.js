@@ -168,7 +168,7 @@ const SettingsModule = (() => {
 
     const saveBtn = listEl.querySelector('[data-act="save-co"]');
     if (saveBtn) saveBtn.addEventListener('click', () => saveCompanyEdit(parseInt(saveBtn.getAttribute('data-idx'), 10)));
-    if (editingCoIdx !== null) bindStamp(companies[editingCoIdx]);
+    if (editingCoIdx !== null) { bindStamp(companies[editingCoIdx]); bindStamp(companies[editingCoIdx], 'logo'); }
   }
 
   /** 회사 상세 정보(거래명세서 공급자란에 그대로 쓰이는 값들) 수정 폼. */
@@ -204,6 +204,16 @@ const SettingsModule = (() => {
           <button type="button" id="stc-stamp-pick" style="width:auto">도장 그림 올리기</button>
           <button type="button" id="stc-stamp-del" style="width:auto;display:none">도장 지우기</button>
         </div>
+      </div>
+      <div class="st-stamp" style="margin:0 0 16px">
+        <div style="font-weight:600;margin-bottom:6px">회사 CI(로고) <span style="font-weight:400;color:var(--text2)">(견적서의 공급자 회사 이름 앞에 들어감 · 이 계정 안에만 저장됩니다)</span></div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <img id="stc-logo-img" alt="CI" style="display:none;height:44px;max-width:260px;object-fit:contain;border:1px solid var(--border);border-radius:8px;background:#fff;padding:4px">
+          <span id="stc-logo-none" style="color:var(--text2);font-size:12.5px">올린 CI 가 없습니다</span>
+          <input type="file" id="stc-logo-file" accept="image/png,image/jpeg,image/webp" hidden>
+          <button type="button" id="stc-logo-pick" style="width:auto">CI 그림 올리기</button>
+          <button type="button" id="stc-logo-del" style="width:auto;display:none">CI 지우기</button>
+        </div>
       </div>`;
   }
 
@@ -211,22 +221,22 @@ const SettingsModule = (() => {
   // 도장은 코드(공개 저장소)에 넣지 않고 회사별 자료(meta/stamp)에 둔다. 견적서(quote.js)가 읽어 찍는다.
   const stampPath = (coId) => `users/${currentUser.safeId}/companies/${coId}/meta`;
 
-  function showStamp(url) {
-    const img = document.getElementById('stc-stamp-img');
+  function showStamp(url, kind = 'stamp') {
+    const img = document.getElementById(`stc-${kind}-img`);
     if (!img) return;
     img.style.display = url ? '' : 'none';
     if (url) img.src = url; else img.removeAttribute('src');
-    document.getElementById('stc-stamp-none').style.display = url ? 'none' : '';
-    document.getElementById('stc-stamp-del').style.display = url ? '' : 'none';
+    document.getElementById(`stc-${kind}-none`).style.display = url ? 'none' : '';
+    document.getElementById(`stc-${kind}-del`).style.display = url ? '' : 'none';
   }
 
-  /** 고른 그림을 긴 쪽 320px 로 줄여 PNG(투명 유지)로 만든다. */
-  function shrinkImage(file) {
+  /** 고른 그림을 긴 쪽 max px 로 줄여 PNG(투명 유지)로 만든다. */
+  function shrinkImage(file, max = 320) {
     return new Promise((ok, fail) => {
       const url = URL.createObjectURL(file);
       const img = new Image();
       img.onload = () => {
-        const k = Math.min(1, 320 / Math.max(img.width, img.height));
+        const k = Math.min(1, max / Math.max(img.width, img.height));
         const cv = document.createElement('canvas');
         cv.width = Math.max(1, Math.round(img.width * k));
         cv.height = Math.max(1, Math.round(img.height * k));
@@ -239,10 +249,14 @@ const SettingsModule = (() => {
     });
   }
 
-  async function bindStamp(c) {
-    const pick = document.getElementById('stc-stamp-pick');
+  // kind: 'stamp'(도장) | 'logo'(회사 CI). 둘 다 meta/{kind} 에 { dataUrl } 로 둔다.
+  const IMG_KINDS = { stamp: { label: '도장 그림', max: 320, cut: '도장 부분만 잘라서' }, logo: { label: 'CI 그림', max: 640, cut: 'CI 부분만 잘라서' } };
+
+  async function bindStamp(c, kind = 'stamp') {
+    const K = IMG_KINDS[kind];
+    const pick = document.getElementById(`stc-${kind}-pick`);
     if (!pick || !c || !c.id) return;
-    const file = document.getElementById('stc-stamp-file');
+    const file = document.getElementById(`stc-${kind}-file`);
     const afterChange = () => { if (c.id === curCompanyId() && typeof QuoteModule !== 'undefined') QuoteModule.reloadStamp(); };
     pick.addEventListener('click', () => file.click());
     file.addEventListener('change', async () => {
@@ -250,23 +264,23 @@ const SettingsModule = (() => {
       file.value = '';
       if (!f) return;
       try {
-        const dataUrl = await shrinkImage(f);
-        if (dataUrl.length > 700000) { alert('그림이 너무 큽니다. 도장 부분만 잘라서 올려 주세요.'); return; }
-        await setDoc(stampPath(c.id), 'stamp', { dataUrl, updatedAt: new Date().toISOString() });
-        showStamp(dataUrl);
+        const dataUrl = await shrinkImage(f, K.max);
+        if (dataUrl.length > 700000) { alert(`그림이 너무 큽니다. ${K.cut} 올려 주세요.`); return; }
+        await setDoc(stampPath(c.id), kind, { dataUrl, updatedAt: new Date().toISOString() });
+        showStamp(dataUrl, kind);
         afterChange();
-        if (window.showToast) showToast('도장 그림을 저장했습니다');
-      } catch (e) { alert('도장 그림을 저장하지 못했습니다: ' + e.message); }
+        if (window.showToast) showToast(`${K.label}을 저장했습니다`);
+      } catch (e) { alert(`${K.label}을 저장하지 못했습니다: ` + e.message); }
     });
-    document.getElementById('stc-stamp-del').addEventListener('click', async () => {
-      if (!confirm('이 회사의 도장 그림을 지울까요?')) return;
-      try { await deleteDoc(stampPath(c.id), 'stamp'); showStamp(''); afterChange(); }
-      catch (e) { alert('도장 그림을 지우지 못했습니다: ' + e.message); }
+    document.getElementById(`stc-${kind}-del`).addEventListener('click', async () => {
+      if (!confirm(`이 회사의 ${K.label}을 지울까요?`)) return;
+      try { await deleteDoc(stampPath(c.id), kind); showStamp('', kind); afterChange(); }
+      catch (e) { alert(`${K.label}을 지우지 못했습니다: ` + e.message); }
     });
     try {
-      const d = await getDocOnce(stampPath(c.id), 'stamp');
-      if (editingCoIdx !== null && companies[editingCoIdx] === c) showStamp(d && d.dataUrl ? d.dataUrl : '');
-    } catch (e) { console.error('[도장 읽기 실패]', e); }
+      const d = await getDocOnce(stampPath(c.id), kind);
+      if (editingCoIdx !== null && companies[editingCoIdx] === c) showStamp(d && d.dataUrl ? d.dataUrl : '', kind);
+    } catch (e) { console.error(`[${K.label} 읽기 실패]`, e); }
   }
 
   async function saveCompanyEdit(idx) {

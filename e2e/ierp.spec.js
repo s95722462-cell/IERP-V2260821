@@ -1964,6 +1964,7 @@ test('견적서: 도장은 설정에서 올린 것만 찍히고, 끄면 안 찍�
   await page.locator('#qt-list-card .sl-docno-link').first().click();
   await page.click('#qt-detail-print');
   await expect(page.locator('#invoice-print-area .qt-stamp')).toHaveCount(1);
+  await expect(page.locator('#invoice-print-area .qt-logo')).toHaveCount(0);     // CI 는 아직 안 올렸다
   await page.uncheck('#qt-detail-stamp');
   await page.click('#qt-detail-print');
   await expect(page.locator('#invoice-print-area .qt-stamp')).toHaveCount(0);
@@ -1976,6 +1977,27 @@ test('견적서: 도장은 설정에서 올린 것만 찍히고, 끄면 안 찍�
   await nav(page, 'quote');
   await page.locator('#qt-list-card button[data-act="print"]').first().click();
   await expect(page.locator('#invoice-print-area .qt-stamp')).toHaveCount(0);
+
+  // 회사 CI(로고) 올리기 → 견적서의 공급자 회사 이름 앞에 들어간다. 도장과 따로 저장되고, 지우면 빠진다
+  await nav(page, 'settings');
+  await expect(page.locator('#stc-logo-none')).toBeVisible();
+  await page.setInputFiles('#stc-logo-file', { name: 'ci.png', mimeType: 'image/png', buffer: png });
+  await expect(page.locator('#stc-logo-img')).toBeVisible();
+  await expect(page.locator('#stc-stamp-none')).toBeVisible();                   // 도장 칸은 그대로 비어 있다
+  const meta2 = await dump(page, 'meta');
+  expect(meta2.length).toBe(1);
+  expect(meta2[0].dataUrl.startsWith('data:image/png;base64,')).toBe(true);
+  await nav(page, 'quote');
+  await page.locator('#qt-list-card button[data-act="print"]').first().click();
+  await expect(page.locator('#invoice-print-area .qt-who .qt-logo')).toHaveCount(1);
+  await expect(page.locator('#invoice-print-area .qt-stamp')).toHaveCount(0);
+  await nav(page, 'settings');
+  await page.click('#stc-logo-del');
+  await expect(page.locator('#stc-logo-none')).toBeVisible();
+  expect((await dump(page, 'meta')).length).toBe(0);
+  await nav(page, 'quote');
+  await page.locator('#qt-list-card button[data-act="print"]').first().click();
+  await expect(page.locator('#invoice-print-area .qt-logo')).toHaveCount(0);
 });
 
 test('견적서: 클로드가 만든 임시 견적은 견적 화면으로 열리고, 저장하면 견적서가 되며 임시 견적은 사라진다(매출은 안 생긴다)', async ({ page }) => {

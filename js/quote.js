@@ -27,6 +27,7 @@ const QuoteModule = (() => {
   let pendingDraftId = null; // AI 임시 견적을 확인하던 중이면 그 id
   let unsubscribe = null;
   let rowSeq = 0;
+  let logoUrl = '';          // 지금 회사의 CI(로고) 그림(data URL). 없으면 빈 문자열
   let stampUrl = '';         // 지금 회사의 도장 그림(data URL). 없으면 빈 문자열
 
   const base = () => `users/${getAuthState().currentUser.safeId}/companies/${curCompanyId()}`;
@@ -191,10 +192,15 @@ const QuoteModule = (() => {
   /** 도장은 저장소(코드)에 넣지 않고, 로그인 안쪽 자료에서 읽는다. */
   async function loadStamp() {
     stampUrl = '';
+    logoUrl = '';
+    const ok = (d) => (d && /^data:image\/(png|jpeg|webp);base64,/.test(d.dataUrl || '') ? d.dataUrl : '');
+    const metaPath = base() + '/meta';
     try {
-      const d = await getDocOnce(base() + '/meta', 'stamp');
-      stampUrl = d && /^data:image\/(png|jpeg|webp);base64,/.test(d.dataUrl || '') ? d.dataUrl : '';
-    } catch (e) { console.error('[도장 읽기 실패]', e); }
+      const [st, lg] = await Promise.all([getDocOnce(metaPath, 'stamp'), getDocOnce(metaPath, 'logo')]);
+      if (metaPath !== base() + '/meta') return;   // 읽는 사이 회사가 바뀌었으면 버린다
+      stampUrl = ok(st);
+      logoUrl = ok(lg);
+    } catch (e) { console.error('[도장·CI 읽기 실패]', e); }
   }
 
   function refreshItemDatalist() {
@@ -558,7 +564,7 @@ const QuoteModule = (() => {
           </div>
           <div class="qt-party qt-sup">
             <h2>공 급 자</h2>
-            <div class="qt-who">${escapeHtml(company.company || '')}${withStamp && stampUrl ? `<img class="qt-stamp" alt="" src="${stampUrl}">` : ''}</div>
+            <div class="qt-who">${logoUrl ? `<img class="qt-logo" alt="" src="${logoUrl}">` : ''}${escapeHtml(company.company || '')}${withStamp && stampUrl ? `<img class="qt-stamp" alt="" src="${stampUrl}">` : ''}</div>
             <div class="qt-kv">${kv('등록번호', company.bizno)}${kv('대표', company.ceo)}${kv('Tel', company.tel)}${kv('Fax', company.fax)}${kv('e-mail', company.email)}</div>
           </div>
         </div>
@@ -635,6 +641,7 @@ const QuoteModule = (() => {
     closePanel();
     cache = [];
     stampUrl = '';
+    logoUrl = '';
     hideDetail();
     tableInstance.render(cache);
   }

@@ -152,6 +152,7 @@
 .qt-kv div { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .qt-kv-wide { grid-template-columns: 19mm 1fr; font-size: 9.5pt; row-gap: .8mm; }
 .qt-sup { padding-left: 10mm; border-left: 1px solid var(--ql); }
+.qt-logo { height: 6.6mm; width: auto; max-width: 40mm; object-fit: contain; vertical-align: middle; margin: -1mm 2.4mm 0 0; }
 .qt-stamp { height: 13mm; width: auto; margin-left: 2mm; vertical-align: middle; mix-blend-mode: multiply; opacity: .92; margin-top: -3mm; margin-bottom: -3mm; }
 .qt-greet { margin-top: 5mm; font-size: 10pt; color: var(--qs); }
 .qt-amount { display: flex; align-items: baseline; gap: 5mm; margin-top: 4mm; padding: 3.6mm 6mm; background: #f3f6fb; border-radius: 2mm; border-left: 3pt solid var(--qn);
