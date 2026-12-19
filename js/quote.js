@@ -22,6 +22,7 @@ const QuoteModule = (() => {
   let openDetailId = null;
   let tableInstance = null;
   let editingId = null;
+  let lastSaved = null;   // 방금 저장한 견적서(저장 뒤 바로 보여 주려고)
   let editingDocNo = null;
   let pendingDraftId = null; // AI 임시 견적을 확인하던 중이면 그 id
   let unsubscribe = null;
@@ -107,8 +108,11 @@ const QuoteModule = (() => {
     el('qt-panel-bg').addEventListener('click', (e) => { if (e.target.id === 'qt-panel-bg') closePanel(); });
     bindSaveButton(el('qt-save-btn'), save, () => {
       const draftId = pendingDraftId;
+      const saved = lastSaved;
+      lastSaved = null;
       closePanel();
       if (draftId && typeof AiDrafts !== 'undefined') AiDrafts.draftConfirmed(draftId);
+      afterSave(saved);
     });
     el('qt-cancel-btn').addEventListener('click', closePanel);
     el('qt-add-row-btn').addEventListener('click', () => addRow());
@@ -413,14 +417,27 @@ const QuoteModule = (() => {
       pay: el('qt-pay').value.trim(), notes: el('qt-notes').value.trim(),
       status: prev ? (prev.status || '') : '', orderedAt: prev ? (prev.orderedAt || '') : ''
     };
+    const id = editingId || genId();
     try {
-      await setDoc(path(), editingId || genId(), data);
+      await setDoc(path(), id, data);
     } catch (err) {
       alert('저장 중 오류가 발생했습니다: ' + err.message);
       console.error('[견적 저장 실패]', err);
       return false;
     }
+    lastSaved = { id, ...data };
     return true;
+  }
+
+  /** 저장한 견적서를 바로 보여 준다: 휴대폰은 미리보기(PDF 저장 / 공유 단추), PC 는 상세(인쇄·매출로 넘기기 단추). */
+  function afterSave(q) {
+    if (!q) return;
+    if (InvoiceModule.isMobilePrint()) { printQuote(q); return; }
+    let tries = 0;
+    (function open() {
+      if (cache.some((r) => r.id === q.id)) showDetail(q.id);
+      else if (++tries < 20) setTimeout(open, 100);
+    })();
   }
 
   async function remove(id) {
@@ -597,9 +614,10 @@ const QuoteModule = (() => {
       </div>`;
   }
 
-  function printQuote(id) {
-    const q = cache.find((r) => r.id === id);
+  function printQuote(idOrQuote) {
+    const q = typeof idOrQuote === 'string' ? cache.find((r) => r.id === idOrQuote) : idOrQuote;
     if (!q) return;
+    const id = q.id;
     const { companies, activeCoIdx } = getAuthState();
     const company = (companies && companies[activeCoIdx]) || {};
     const buyer = CustomersModule.getCache().find((c) => c.id === q.buyerId) || { name: q.buyer };

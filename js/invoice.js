@@ -424,7 +424,7 @@ const InvoiceModule = (() => {
     present(html);
   }
 
-  return { generate, exportExcel, presentDoc };
+  return { generate, exportExcel, presentDoc, isMobilePrint };
 })();
 
 window.InvoiceModule = InvoiceModule;

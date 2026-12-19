@@ -1840,6 +1840,8 @@ async function addQuote(page, { buyer, item, qty, price, notes }) {
   if (notes) await page.fill('#qt-notes', notes);
   await page.click('#qt-save-btn');
   await expect(page.locator('#qt-panel-bg')).toBeHidden();
+  // PC 에서는 저장하면 방금 만든 견적서의 상세(인쇄·매출로 넘기기 단추)가 바로 열린다. 인쇄 창은 뜨지 않는다
+  await expect(page.locator('#qt-detail-print')).toBeVisible();
 }
 
 test('견적서: 만들면 장부 밖에 남고, 견적서 양식이 그려지며, 매출로 넘겨 저장해야 매출·재고가 바뀐다', async ({ page }) => {
@@ -2030,4 +2032,16 @@ test('견적서: 휴대폰에서는 미리보기로 열리고 화면 폭에 맞�
   expect((buf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length).toBe(1);
   await page.click('#invoice-print-area [data-role="inv-close"]');
   await expect(page.locator('#invoice-print-area')).toBeHidden();
+
+  // 휴대폰에서 저장하면 미리보기가 바로 열려 「PDF 저장 / 공유」를 누를 수 있다
+  await page.click('#qt-add-btn');
+  await page.fill('#qt-buyer-name', '유니테크');
+  await fillTxRow(page, 'qt', 0, { item: '점검', qty: 1, price: 120000 });
+  await page.click('#qt-save-btn');
+  await expect(page.locator('#qt-panel-bg')).toBeHidden();
+  await expect(page.locator('#invoice-print-area .qt-doc')).toBeVisible();
+  await expect(page.locator('#invoice-print-area .qt-kor')).toHaveText('일금 일십이만 원정');
+  await expect(page.locator('#invoice-print-area .qt-doc')).toContainText(`Q${today().replace(/-/g, '')}-02`);
+  await expect(page.locator('#invoice-print-area [data-role="inv-pdf"]')).toBeVisible();
+  expect(await page.evaluate(() => window.__printed)).toBeUndefined();
 });
