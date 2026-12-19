@@ -18,7 +18,7 @@ input,select{width:100%;height:44px;padding:0 12px;border:1px solid #C9CED6;bord
 button{width:100%;height:46px;margin-top:16px;border:0;border-radius:10px;font:inherit;font-weight:700;cursor:pointer;background:#4F46E5;color:#fff}
 button.ghost{background:#fff;color:#14161A;border:1px solid #C9CED6;margin-top:8px}button:disabled{opacity:.55;cursor:default}
 ul{margin:8px 0 0;padding-left:18px;font-size:13.5px}.no{color:#5B6472}.box{background:#F4F5F7;border-radius:10px;padding:12px 14px;margin-top:14px;font-size:13.5px}
-.err{color:#B42318;font-size:13.5px;margin-top:12px;min-height:20px}[hidden]{display:none!important}
+.tip{margin:6px 0 0}.err{color:#B42318;font-size:13.5px;margin-top:12px;min-height:20px}[hidden]{display:none!important}
 </style></head><body><div class="card">
 <h1>iERP 를 클로드에 연결</h1>
 ${problem ? `<p class="err" id="problem">${esc(problem)}</p><p class="sub">이 창을 닫고 클로드에서 다시 연결해 주세요.</p>` : `
@@ -30,9 +30,10 @@ ${problem ? `<p class="err" id="problem">${esc(problem)}</p><p class="sub">이 �
 </form>
 <form id="f-allow" hidden>
   <div class="box"><b id="who"></b> 계정으로 로그인했습니다.</div>
-  <label for="co">연결할 회사</label><select id="co"></select>
+  <label>연결되는 회사</label><ul id="co"></ul>
+  <p class="sub tip">말할 때 회사 이름을 넣으면 그 회사에 들어갑니다. 예: “겐시스템으로 유니테크에 …”</p>
   <div class="box"><b>클로드가 할 수 있는 것</b>
-    <ul><li>거래처·품목의 이름 찾기</li><li>AI 임시 전표 만들기·고치기·버리기</li></ul>
+    <ul><li>회사·거래처·품목의 이름 찾기</li><li>AI 임시 전표 만들기·고치기·버리기</li></ul>
     <b class="no">할 수 없는 것</b>
     <ul class="no"><li>정식 전표 쓰기·고치기·지우기</li><li>단가·원가·재고·매출 합계 보기</li></ul>
   </div>
@@ -71,7 +72,7 @@ ${problem ? '' : `<script nonce="${nonce}" src="https://www.gstatic.com/firebase
       .then(function (r) {
         if (!r.companies.length) throw new Error('이 계정에 회사가 없습니다.');
         $('who').textContent = r.id;
-        r.companies.forEach(function (c) { var o = document.createElement('option'); o.value = c.id; o.textContent = c.name; $('co').appendChild(o); });
+        r.companies.forEach(function (c) { var o = document.createElement('li'); o.textContent = c.name; $('co').appendChild(o); });
         $('f-login').hidden = true; $('f-allow').hidden = false; $('pw').value = '';
       })
       .catch(function (e2) {
@@ -86,7 +87,7 @@ ${problem ? '' : `<script nonce="${nonce}" src="https://www.gstatic.com/firebase
   $('f-allow').addEventListener('submit', function (e) {
     e.preventDefault(); err('');
     $('b-allow').disabled = true;
-    post('/authorize/approve', { id_token: idToken, company_id: $('co').value, request: REQ })
+    post('/authorize/approve', { id_token: idToken, request: REQ })
       .then(function (r) { auth.signOut(); location.replace(r.redirect); })
       .catch(function (e2) { err(e2.message); $('b-allow').disabled = false; });
   });

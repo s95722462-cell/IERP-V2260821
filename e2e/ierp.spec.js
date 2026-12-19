@@ -1764,3 +1764,43 @@ test('AI 임시 전표: 로그인 화면·로그아웃 뒤에는 안 보이고, 
   await expect(page.locator('#ai-fab')).toBeHidden();
   expect(await page.evaluate(() => document.querySelectorAll('.ai-card, .ai-banner').length)).toBe(0);
 });
+
+test('AI 임시 전표: 회사가 여럿이면 다른 회사에 들어간 것은 건수만 알려 주고, 회사를 바꾸면 그 회사 것만 보인다', async ({ page }) => {
+  await boot(page);
+  await addCustomer(page, '첫회사거래처');
+  await nav(page, 'settings');
+  await page.fill('#st-new-co-name', '두번째회사');
+  await page.click('#st-add-co');
+  await page.evaluate(() => restartAllListeners()); // 새 회사를 감시 대상에 넣는다(회사 전환·새로 고침 때와 같음)
+  const second = await page.evaluate(() => getAuthState().companies.find((c) => c.company === '두번째회사').id);
+  const secondPath = await page.evaluate((id) => `users/${getAuthState().currentUser.safeId}/companies/${id}/aiDrafts`, second);
+  await expect(page.locator('#ai-fab')).toBeHidden();
+
+  // 클로드에 "두번째회사로 …" 라고 말해 그 회사에 들어간 경우
+  await page.evaluate(async (p) => addDoc(p, { kind: 'sale', date: '2026-12-19', partnerId: '', partnerName: '남의거래처', memo: '', said: '두번째회사로 매출', source: 'claude', items: [{ item: '비밀품목', spec: '', qty: 1, unitPrice: 777, productId: '', priceFrom: 'said' }] }), secondPath);
+  await expect(page.locator('#ai-fab-badge')).toHaveText('1');
+  await page.click('#ai-fab');
+  await expect(page.locator('#ai-other')).toContainText('두번째회사 1건');
+  await expect(page.locator('#ai-body .ai-card')).toHaveCount(0);            // 내용은 지금 회사 화면에 섞이지 않는다
+  await expect(page.locator('#ai-body')).not.toContainText('비밀품목');
+  await nav(page, 'sales');
+  await expect(page.locator('#panel-sales > .ai-banner')).toHaveCount(0);
+
+  // 지금 회사에도 하나 — 카드와 다른 회사 안내가 함께 보인다
+  await seedDraft(page, { kind: 'sale', date: today(), partnerId: '', partnerName: '첫회사거래처', items: [{ item: '첫회사품목', spec: '', qty: 2, unitPrice: 100, productId: '', priceFrom: 'said' }] });
+  await expect(page.locator('#ai-fab-badge')).toHaveText('2'); // 창은 열어 둔 채로 따라 바뀐다
+  await expect(page.locator('#ai-body .ai-card')).toHaveCount(1);
+  await expect(page.locator('#ai-other')).toContainText('두번째회사 1건');
+  await page.click('#ai-close');
+
+  // 회사를 바꾸면 반대로 보인다
+  await nav(page, 'settings');
+  await page.click('#st-company-list button[data-act="switch"]');
+  await expect(page.locator('#ls-company-tabs')).toHaveText('두번째회사');
+  await page.click('#ai-fab');
+  await expect(page.locator('#ai-body .ai-card')).toHaveCount(1);
+  await expect(page.locator('#ai-body .ai-card')).toContainText('비밀품목');
+  await expect(page.locator('#ai-body .ai-card')).not.toContainText('첫회사품목');
+  await expect(page.locator('#ai-other')).toContainText('1건');
+  await expect(page.locator('#ai-other')).not.toContainText('두번째회사');
+});

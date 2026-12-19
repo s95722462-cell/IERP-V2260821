@@ -61,19 +61,18 @@ test('커넥터 로그인: 아이디·비밀번호 → 회사 고르기 → 허�
   await expect(page.locator('#f-allow')).toBeVisible();
   expect(o.calls.signIn.at(-1)).toBe(safeIdOf('gen') + '@ierp.local'); // iERP 와 같은 방식으로 아이디를 바꿔 로그인
   await expect(page.locator('#who')).toHaveText('gen');
-  await expect(page.locator('#co option')).toHaveText(['겐시스템', '둘째회사']);
+  await expect(page.locator('#co li')).toHaveText(['겐시스템', '둘째회사']);
   await expect(page.locator('#f-allow')).toContainText('정식 전표 쓰기·고치기·지우기');
   await expect(page.locator('#pw')).toHaveValue('');
   if (process.env.IERP_SHOT2) await page.screenshot({ path: process.env.IERP_SHOT2 });
 
-  await page.selectOption('#co', { label: '겐시스템' });
   await page.click('#b-allow');
   await expect(page.locator('h1')).toHaveText('claude');
   const back = o.landed();
   expect(back.pathname).toBe('/api/mcp/auth_callback');
   expect(back.searchParams.get('state')).toBe('state-xyz');
   const tk = await (await fetch(s.base + '/token', form({ grant_type: 'authorization_code', code: back.searchParams.get('code'), client_id: o.reg.client_id, redirect_uri: CALLBACK, code_verifier: o.verifier }))).json();
-  const found = await call(s, tk.access_token, 'find_customers', { query: '오성' });
+  const found = await call(s, tk.access_token, 'find_customers', { company: '겐시스템', query: '오성' });
   expect(found.data.customers).toEqual([{ id: 'c3', name: '오성전기' }]);
   expect(o.errors).toEqual([]); // 보안 정책(CSP)·무결성 검사에 걸린 것이 없다
 });
@@ -84,7 +83,7 @@ test('커넥터 로그인: 취소하면 거절로 돌아가고, 틀린 요청에
   await page.fill('#uid', 'other');
   await page.fill('#pw', 'right');
   await page.click('#b-login');
-  await expect(page.locator('#co option')).toHaveText(['남의회사']);
+  await expect(page.locator('#co li')).toHaveText(['남의회사']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.click('#b-cancel');
   await expect(page.locator('h1')).toHaveText('claude');

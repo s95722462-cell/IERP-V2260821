@@ -2,12 +2,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { start, connect, call, form, jpost, CALLBACK } = require('./helpers');
-const { redirectKey } = require('../app');
+const { redirectKey, sha } = require('../app');
+const { pickCompany } = require('../tools');
 
 test('연결: 401 안내 → 등록 → 허용 → 토큰, 그리고 기능 목록', async () => {
   const s = await start();
   try {
-    const c = await connect(s, s.tokA, 'coA1');
+    const c = await connect(s, s.tokA);
     assert.equal(c.first.status, 401);
     assert.match(c.first.headers.get('www-authenticate'), /^Bearer resource_metadata="http.*\/\.well-known\/oauth-protected-resource"/);
     assert.equal(c.rs.resource, s.base + '/mcp');
@@ -31,7 +32,7 @@ test('연결: 401 안내 → 등록 → 허용 → 토큰, 그리고 기능 목�
     const note = await fetch(s.base + '/mcp', jpost({ jsonrpc: '2.0', method: 'notifications/initialized' }, h));
     assert.equal(note.status, 202);
     const list = await (await fetch(s.base + '/mcp', jpost({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, h))).json();
-    assert.deepEqual(list.result.tools.map((t) => t.name), ['find_customers', 'find_products', 'list_drafts', 'create_draft', 'update_draft', 'discard_draft']);
+    assert.deepEqual(list.result.tools.map((t) => t.name), ['list_companies', 'find_customers', 'find_products', 'list_drafts', 'create_draft', 'update_draft', 'discard_draft']);
     for (const t of list.result.tools) {
       assert.ok(t.title && t.description && t.inputSchema.type === 'object', t.name);
       assert.ok(t.annotations.readOnlyHint === true || typeof t.annotations.destructiveHint === 'boolean', t.name);
@@ -46,10 +47,12 @@ test('연결: 401 안내 → 등록 → 허용 → 토큰, 그리고 기능 목�
 test('기능: 찾기는 이름만, 임시 전표 만들기·고치기·버리기', async () => {
   const s = await start();
   try {
-    const t = (await connect(s, s.tokA, 'coA1')).tokens.access_token;
+    const t0 = (await connect(s, s.tokA)).tokens.access_token;
+    const t = { token: t0, company: '겐시스템' }; // 아래 호출은 모두 이 회사로
     const fc = await call(s, t, 'find_customers', { query: '유니' });
     assert.equal(fc.data.total, 2);
-    assert.deepEqual(fc.data.customers[0], { id: 'c1', name: '유니테크' }); // 정확히 같은 이름이 앞, 사업자번호·전화는 나가지 않음
+    assert.deepEqual(fc.data.customers[0], { id: 'c1', name: '유니테크' });
+    assert.equal(fc.data.company, '겐시스템'); // 정확히 같은 이름이 앞, 사업자번호·전화는 나가지 않음
     assert.ok(!fc.text.includes('111-11'));
     const fp = await call(s, t, 'find_products', { query: 'mrj4 10b' });
     assert.deepEqual(fp.data.products, [{ id: 'p1', name: 'MR-J4-10B', spec: '100W' }]);
@@ -83,7 +86,7 @@ test('기능: 찾기는 이름만, 임시 전표 만들기·고치기·버리기
     assert.match(pu.data.date, /^\d{4}-\d{2}-\d{2}$/);
     assert.equal(pu.data.items[0].is_return, false);           // 매입에는 반품 표시가 없다
     assert.equal((await call(s, t, 'list_drafts')).data.count, 2);
-    assert.deepEqual((await call(s, t, 'discard_draft', { draft_id: pu.data.draft_id })).data, { discarded: pu.data.draft_id });
+    assert.deepEqual((await call(s, t, 'discard_draft', { draft_id: pu.data.draft_id })).data, { company: '겐시스템', discarded: pu.data.draft_id });
     assert.equal((await call(s, t, 'discard_draft', { draft_id: pu.data.draft_id })).isError, true);
 
     for (const bad of [{ kind: 'quote', partner_name: 'x', items: [{ name: 'a', qty: 1 }] }, { kind: 'sale', partner_name: '', items: [{ name: 'a', qty: 1 }] },
@@ -96,43 +99,88 @@ test('기능: 찾기는 이름만, 임시 전표 만들기·고치기·버리기
   } finally { await s.close(); }
 });
 
-test('회사 사이의 벽: 토큰은 허용한 회사 하나만 연다', async () => {
+test('회사 고르기와 계정 사이의 벽: 내 회사들만, 말한 회사에만', async () => {
   const s = await start();
   try {
-    const tA = (await connect(s, s.tokA, 'coA1')).tokens.access_token;
-    const tA2 = (await connect(s, s.tokA, 'coA2')).tokens.access_token;
-    const tB = (await connect(s, s.tokB, 'coB1')).tokens.access_token;
-    assert.equal((await call(s, tA, 'find_customers', { query: '비밀' })).data.total, 0);
-    assert.equal((await call(s, tA2, 'find_customers', { query: '유니' })).data.total, 0); // 같은 계정의 다른 회사도 따로
-    assert.equal((await call(s, tB, 'find_products', { query: 'MR' })).data.total, 0);
-    const d = await call(s, tA, 'create_draft', { kind: 'sale', partner_id: 'z1', partner_name: '비밀거래처', items: [{ product_id: 'q1', name: '비밀품목', qty: 1 }] });
-    assert.equal(d.data.partner_id, ''); // 남의 회사 id 는 통하지 않는다
-    assert.equal(d.data.items[0].product_id, '');
-    assert.equal((await call(s, tB, 'update_draft', { draft_id: d.data.draft_id, kind: 'sale', partner_name: 'x', items: [{ name: 'a', qty: 1 }] })).isError, true);
-    assert.equal((await call(s, tB, 'discard_draft', { draft_id: d.data.draft_id })).isError, true);
-    assert.equal((await call(s, tB, 'list_drafts')).data.count, 0);
+    const tA = (await connect(s, s.tokA)).tokens.access_token;
+    const tB = (await connect(s, s.tokB)).tokens.access_token;
+    assert.deepEqual((await call(s, tA, 'list_companies')).data, { count: 2, companies: [{ id: 'coA1', name: '겐시스템' }, { id: 'coA2', name: '둘째회사' }] });
+    assert.deepEqual((await call(s, tB, 'list_companies')).data.companies, [{ id: 'coB1', name: '남의회사' }]);
+
+    // 회사가 여럿인데 정하지 않으면 아무것도 하지 않고, 사용자에게 물어보라고 답한다
+    const noCo = await call(s, tA, 'create_draft', { kind: 'sale', partner_name: '유니테크', items: [{ name: 'a', qty: 1 }] });
+    assert.equal(noCo.isError, true);
+    assert.match(noCo.text, /사용자에게 물어/);
+    assert.match(noCo.text, /겐시스템, 둘째회사/);
+    assert.equal((await call(s, tA, 'find_customers', { query: '유니' })).isError, true);
+    assert.equal((await s.store.listDrafts(s.A, 'coA1')).length + (await s.store.listDrafts(s.A, 'coA2')).length, 0);
+
+    // 이름·id·이름의 일부로 고른다. 회사마다 거래처·품목·임시 전표는 따로
+    assert.equal((await call(s, tA, 'find_customers', { company: '겐시스템', query: '유니' })).data.total, 2);
+    assert.equal((await call(s, tA, 'find_customers', { company: 'coA1', query: '유니' })).data.company, '겐시스템');
+    assert.equal((await call(s, tA, 'find_customers', { company: '겐 시스템', query: '유니' })).data.total, 2);
+    assert.equal((await call(s, tA, 'find_customers', { company: '둘째', query: '유니' })).data.total, 0);
+    const d1 = await call(s, tA, 'create_draft', { company: '겐시스템으로', kind: 'sale', partner_id: 'c1', partner_name: '유니테크', items: [{ product_id: 'p1', name: 'x', qty: 1 }] });
+    assert.equal(d1.data.company, '겐시스템');
+    assert.equal(d1.data.partner_id, 'c1');
+    const d2 = await call(s, tA, 'create_draft', { company: '둘째회사', kind: 'purchase', partner_id: 'c1', partner_name: '유니테크', items: [{ product_id: 'p1', name: 'MR-J4-10B', qty: 1 }] });
+    assert.equal(d2.data.company_id, 'coA2');
+    assert.equal(d2.data.partner_id, '', '다른 회사의 거래처 id 는 통하지 않는다');
+    assert.equal(d2.data.items[0].product_id, '');
     assert.equal((await s.store.listDrafts(s.A, 'coA1')).length, 1);
-    // 남의 회사를 골라 허용할 수 없다
-    assert.equal((await connect(s, s.tokA, 'coB1')).status, 403);
-    // iERP 계정이 아닌 로그인(다른 Firebase 사용자)은 받지 않는다
-    assert.equal((await connect(s, 'tok:someone@gmail.com', 'coA1')).status, 401);
-    assert.equal((await connect(s, 'garbage', 'coA1')).status, 401);
-    // 회사가 계정에서 없어지면 토큰도 더는 통하지 않는다
-    s.store._state.users[s.A].companies = [{ id: 'coA2', company: '둘째회사' }];
-    assert.equal((await call(s, tA, 'list_drafts')).status, 401);
-    assert.equal((await call(s, tA2, 'list_drafts')).status, 200);
+    assert.equal((await s.store.listDrafts(s.A, 'coA2')).length, 1);
+    const all = await call(s, tA, 'list_drafts');
+    assert.deepEqual(all.data.drafts.map((d) => d.company).sort(), ['겐시스템', '둘째회사']);
+    assert.equal((await call(s, tA, 'list_drafts', { company: '둘째회사' })).data.count, 1);
+    // 임시 전표 번호만 알아도 회사가 틀리면 고치거나 버릴 수 없다
+    assert.equal((await call(s, tA, 'discard_draft', { company: '둘째회사', draft_id: d1.data.draft_id })).isError, true);
+    assert.equal((await call(s, tA, 'discard_draft', { draft_id: d1.data.draft_id })).isError, true);
+
+    // 남의 계정 것은 이름을 대도, id 를 대도 열리지 않는다
+    for (const co of ['남의회사', 'coB1']) {
+      const r = await call(s, tA, 'find_customers', { company: co, query: '비밀' });
+      assert.equal(r.isError, true);
+      assert.match(r.text, /이 계정에 없습니다/);
+    }
+    assert.equal((await call(s, tB, 'find_products', { query: 'MR' })).data.total, 0);       // 회사가 하나면 말하지 않아도 된다
+    assert.equal((await call(s, tB, 'find_customers', { company: '겐시스템', query: '유니' })).isError, true);
+    assert.equal((await call(s, tB, 'discard_draft', { draft_id: d1.data.draft_id })).isError, true);
+    assert.equal((await call(s, tB, 'list_drafts')).data.count, 0);
+
+    // 이름이 겹쳐 하나로 못 정하면 되묻는다
+    const who = { companies: [{ id: 'a', name: '겐시스템 본점' }, { id: 'b', name: '겐시스템 구미' }] };
+    assert.throws(() => pickCompany(who, '겐시스템'), /여럿입니다/);
+    assert.equal(pickCompany(who, '겐시스템 구미').id, 'b');
+    assert.equal(pickCompany(who, '구미').id, 'b');
+
+    // iERP 계정이 아닌 로그인은 받지 않는다
+    assert.equal((await connect(s, 'tok:someone@gmail.com')).status, 401);
+    assert.equal((await connect(s, 'garbage')).status, 401);
+
+    // 회사 하나에 묶던 옛 연결은 그 회사만 연다
+    await s.store.putToken(sha('legacy-token-legacy-token-legacy'), { kind: 'access', safeId: s.A, companyId: 'coA2', clientId: 'x', family: 'f', exp: Date.now() + 1e9 });
+    assert.deepEqual((await call(s, 'legacy-token-legacy-token-legacy', 'list_companies')).data.companies, [{ id: 'coA2', name: '둘째회사' }]);
+    assert.equal((await call(s, 'legacy-token-legacy-token-legacy', 'find_customers', { company: '겐시스템', query: '유니' })).isError, true);
+
+    // 회사를 지우면 바로 못 쓰고, 새로 만들면 다시 연결하지 않아도 쓴다
+    s.store._state.users[s.A].companies = [{ id: 'coA1', company: '겐시스템' }, { id: 'coA9', company: '새회사' }];
+    assert.equal((await call(s, tA, 'find_customers', { company: '둘째회사', query: '유니' })).isError, true);
+    assert.equal((await call(s, tA, 'find_customers', { company: '새회사', query: '유니' })).data.total, 0);
+    assert.equal((await call(s, 'legacy-token-legacy-token-legacy', 'list_companies')).status, 401);
+    s.store._state.users[s.A].companies = [];
+    assert.equal((await call(s, tA, 'list_companies')).status, 401);
   } finally { await s.close(); }
 });
 
 test('토큰: 틀린 것은 모두 거절, 코드는 한 번만, 새로 받기는 바꿔치기', async () => {
   const s = await start();
   try {
-    const c = await connect(s, s.tokA, 'coA1');
+    const c = await connect(s, s.tokA);
     const bad = async (o) => { const r = await fetch(s.base + '/token', form(o)); return [r.status, (await r.json()).error]; };
     // 같은 코드를 다시 쓰면 안 된다
     assert.deepEqual(await bad({ grant_type: 'authorization_code', code: c.code, client_id: c.reg.client_id, redirect_uri: CALLBACK, code_verifier: c.verifier }), [400, 'invalid_grant']);
     // PKCE 가 틀리면 안 된다 / 다른 클라이언트·주소면 안 된다
-    const fresh = async () => { const r = await (await fetch(s.base + '/authorize/approve', jpost({ id_token: s.tokA, company_id: 'coA1', request: c.request }))).json(); return new URL(r.redirect).searchParams.get('code'); };
+    const fresh = async () => { const r = await (await fetch(s.base + '/authorize/approve', jpost({ id_token: s.tokA, request: c.request }))).json(); return new URL(r.redirect).searchParams.get('code'); };
     assert.deepEqual(await bad({ grant_type: 'authorization_code', code: await fresh(), client_id: c.reg.client_id, redirect_uri: CALLBACK, code_verifier: 'x'.repeat(50) }), [400, 'invalid_grant']);
     assert.deepEqual(await bad({ grant_type: 'authorization_code', code: await fresh(), client_id: 'c_other', redirect_uri: CALLBACK, code_verifier: c.verifier }), [400, 'invalid_grant']);
     assert.deepEqual(await bad({ grant_type: 'authorization_code', code: await fresh(), client_id: c.reg.client_id, redirect_uri: CALLBACK + '/x', code_verifier: c.verifier }), [400, 'invalid_grant']);
@@ -182,11 +230,11 @@ test('허용 요청: 클로드 주소가 아니면 등록·허용이 안 된다'
     assert.equal((await page({ response_type: 'token' }))[0], 400);
     const [, badH] = await page({ redirect_uri: 'https://evil.example/cb' });
     assert.ok(!badH.includes('evil.example') && !badH.includes('firebase-auth-compat'), '틀린 요청에는 로그인 칸을 보이지 않는다');
-    const ap = await fetch(s.base + '/authorize/approve', jpost({ id_token: s.tokA, company_id: 'coA1', request: { ...q, redirect_uri: 'https://evil.example/cb' } }));
+    const ap = await fetch(s.base + '/authorize/approve', jpost({ id_token: s.tokA, request: { ...q, redirect_uri: 'https://evil.example/cb' } }));
     assert.equal(ap.status, 400);
     // 허용 화면에 심긴 요청 묶음을 그대로 되돌려 보내면 통과해야 한다 (화면이 하는 일)
     const embedded = JSON.parse(/var REQ = (\{.*?\}), CFG/.exec(okH)[1]);
-    const viaPage = await fetch(s.base + '/authorize/approve', jpost({ id_token: s.tokA, company_id: 'coA1', request: embedded }));
+    const viaPage = await fetch(s.base + '/authorize/approve', jpost({ id_token: s.tokA, request: embedded }));
     assert.equal(viaPage.status, 200);
     const co = await (await fetch(s.base + '/authorize/companies', jpost({ id_token: s.tokA }))).json();
     assert.deepEqual(co, { id: 'gen', companies: [{ id: 'coA1', name: '겐시스템' }, { id: 'coA2', name: '둘째회사' }] });
@@ -197,7 +245,7 @@ test('허용 요청: 클로드 주소가 아니면 등록·허용이 안 된다'
 test('공식 MCP 클라이언트(SDK)로도 붙는다', async () => {
   const s = await start();
   try {
-    const t = (await connect(s, s.tokA, 'coA1')).tokens.access_token;
+    const t = (await connect(s, s.tokA)).tokens.access_token;
     const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
     const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
     const client = new Client({ name: 'test-client', version: '1.0.0' });
@@ -205,11 +253,11 @@ test('공식 MCP 클라이언트(SDK)로도 붙는다', async () => {
     assert.equal(client.getServerVersion().name, 'ierp');
     assert.match(client.getInstructions(), /임시 전표/);
     const tools = await client.listTools();
-    assert.equal(tools.tools.length, 6);
-    const r = await client.callTool({ name: 'create_draft', arguments: { kind: 'sale', partner_id: 'c3', partner_name: '오성전기', items: [{ product_id: 'p3', name: '케이블', qty: 4, unit_price: 12000 }] } });
+    assert.equal(tools.tools.length, 7);
+    const r = await client.callTool({ name: 'create_draft', arguments: { company: '겐시스템', kind: 'sale', partner_id: 'c3', partner_name: '오성전기', items: [{ product_id: 'p3', name: '케이블', qty: 4, unit_price: 12000 }] } });
     assert.equal(r.isError, false);
     assert.equal(JSON.parse(r.content[0].text).items[0].unit_price, 12000);
-    const e = await client.callTool({ name: 'discard_draft', arguments: { draft_id: 'nope' } });
+    const e = await client.callTool({ name: 'discard_draft', arguments: { company: '겐시스템', draft_id: 'nope' } });
     assert.equal(e.isError, true);
     await client.close();
   } finally { await s.close(); }

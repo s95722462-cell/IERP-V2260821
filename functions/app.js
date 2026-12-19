@@ -8,7 +8,8 @@
 //   POST /token                                        코드 → 토큰, 토큰 새로 받기
 //   POST /mcp                                          클로드의 기능 호출
 //
-// 토큰은 계정 하나·회사 하나에 묶인다. 다른 회사의 자료는 어떤 호출로도 열리지 않는다.
+// 토큰은 iERP 계정 하나에 묶인다. 그 계정의 회사들만 열리고(회사는 호출마다 이름으로 고른다),
+// 다른 계정의 자료는 어떤 호출로도 열리지 않는다.
 'use strict';
 
 const express = require('express');
@@ -141,12 +142,11 @@ function createApp({ store, verifyIdToken, now = Date.now, firebaseConfig = {} }
     if (!u) return res.status(401).json({ error: 'iERP 계정을 확인하지 못했습니다.' });
     const r = await checkAuthRequest(b.request || {});
     if (!r.ok) return res.status(400).json({ error: r.bad });
-    const co = u.companies.find((c) => c.id === b.company_id);
-    if (!co) return res.status(403).json({ error: '이 계정의 회사가 아닙니다.' });
+    if (!u.companies.length) return res.status(403).json({ error: '이 계정에 회사가 없습니다.' });
     const code = rand();
     await store.putCode(sha(code), {
       clientId: r.ok.client_id, redirectUri: r.ok.redirect_uri, challenge: r.ok.code_challenge,
-      safeId: u.safeId, companyId: co.id, exp: now() + CODE_TTL
+      safeId: u.safeId, exp: now() + CODE_TTL
     });
     const back = new URL(r.ok.redirect_uri);
     back.searchParams.set('code', code);
@@ -157,7 +157,7 @@ function createApp({ store, verifyIdToken, now = Date.now, firebaseConfig = {} }
   // ── 토큰 ─────────────────────────────────────────────────
   async function issue(res, { safeId, companyId, clientId, family }) {
     const access = rand(), refresh = rand();
-    const common = { safeId, companyId, clientId, family };
+    const common = { safeId, clientId, family, ...(companyId ? { companyId } : {}) }; // companyId 는 회사 하나에 묶던 옛 연결에만 있다
     await store.putToken(sha(access), { ...common, kind: 'access', exp: now() + ACCESS_TTL });
     await store.putToken(sha(refresh), { ...common, kind: 'refresh', exp: now() + REFRESH_TTL });
     res.json({ access_token: access, token_type: 'Bearer', expires_in: ACCESS_TTL / 1000, refresh_token: refresh, scope: SCOPE });
@@ -171,7 +171,7 @@ function createApp({ store, verifyIdToken, now = Date.now, firebaseConfig = {} }
       if (c.clientId !== b.client_id || c.redirectUri !== b.redirect_uri) return oauthErr(res, 400, 'invalid_grant', 'client or redirect_uri mismatch');
       const v = String(b.code_verifier || '');
       if (!/^[A-Za-z0-9._~-]{43,128}$/.test(v) || crypto.createHash('sha256').update(v).digest('base64url') !== c.challenge) return oauthErr(res, 400, 'invalid_grant', 'PKCE verification failed');
-      return issue(res, { safeId: c.safeId, companyId: c.companyId, clientId: c.clientId, family: rand(12) });
+      return issue(res, { safeId: c.safeId, clientId: c.clientId, family: rand(12) });
     }
     if (b.grant_type === 'refresh_token') {
       const t = b.refresh_token && await store.takeToken(sha(b.refresh_token)); // 쓰면 사라지고 새것을 준다
@@ -186,10 +186,12 @@ function createApp({ store, verifyIdToken, now = Date.now, firebaseConfig = {} }
     const m = /^Bearer\s+([A-Za-z0-9_-]{20,})$/i.exec(req.get('authorization') || '');
     const t = m && await store.getToken(sha(m[1]));
     if (!t || t.kind !== 'access' || t.exp < now()) return null;
-    // 그 사이 계정이나 회사가 없어졌으면 더는 쓸 수 없다
+    // 회사 목록은 호출할 때마다 계정에서 새로 읽는다 — 회사를 만들거나 지우면 바로 따라간다
     const doc = await store.getUser(t.safeId);
-    if (!doc || !(doc.companies || []).some((c) => c.id === t.companyId)) return null;
-    return { safeId: t.safeId, companyId: t.companyId };
+    let companies = ((doc && doc.companies) || []).map((c) => ({ id: c.id, name: c.company || '(이름 없음)' }));
+    if (t.companyId) companies = companies.filter((c) => c.id === t.companyId); // 옛 연결은 그때 고른 회사 하나만
+    if (!companies.length) return null;
+    return { safeId: t.safeId, companies };
   }
   const deny = (req, res) => res.status(401)
     .set('WWW-Authenticate', `Bearer resource_metadata="${base(req)}/.well-known/oauth-protected-resource", scope="${SCOPE}"`)

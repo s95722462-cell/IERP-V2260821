@@ -555,6 +555,7 @@ body.ai-open .ai-fab { display: none; }
 .ai-body { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .ai-dim { color: var(--text2); font-size: 12px; }
 .ai-lead { color: var(--text2); line-height: 1.6; }
+.ai-other { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.6; }
 .ai-card { border: 1.5px dashed #D97706; background: #FFF8EB; color: #1F2937; border-radius: 10px; padding: 10px 12px; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
 [data-theme="dark"] .ai-card { background: #2A2112; color: #F3E9D7; }
 .ai-card .ai-dim, .ai-card .ai-note { color: inherit; opacity: .72; }

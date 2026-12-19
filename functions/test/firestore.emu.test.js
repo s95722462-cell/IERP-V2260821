@@ -26,9 +26,9 @@ async function makeStore(seed) {
 test('Firestore 저장소: 연결 → 찾기 → 임시 전표 만들기·고치기·버리기, 회사 사이의 벽, 토큰 바꿔치기', async () => {
   const s = await start({ makeStore });
   try {
-    const c = await connect(s, s.tokA, 'coA1');
-    const t = c.tokens.access_token;
-    assert.ok(t);
+    const c = await connect(s, s.tokA);
+    assert.ok(c.tokens.access_token);
+    const t = { token: c.tokens.access_token, company: '겐시스템' };
     assert.deepEqual((await call(s, t, 'find_customers', { query: '오성' })).data.customers, [{ id: 'c3', name: '오성전기' }]);
     assert.deepEqual((await call(s, t, 'find_products', { query: '케이블' })).data.products, [{ id: 'p3', name: '케이블', spec: '3m' }]);
 
@@ -43,6 +43,7 @@ test('Firestore 저장소: 연결 → 찾기 → 임시 전표 만들기·고치
     const mk2 = await call(s, t, 'create_draft', { kind: 'purchase', partner_name: '처음상사', items: [{ name: '새부품', qty: 1, unit_price: 500 }] });
     const list = await call(s, t, 'list_drafts');
     assert.deepEqual(list.data.drafts.map((d) => d.draft_id), [mk2.data.draft_id, mk.data.draft_id]); // 새것이 앞
+    assert.equal((await call(s, c.tokens.access_token, 'list_drafts')).data.drafts[0].company, '겐시스템'); // 회사를 안 정하면 전부, 회사 이름과 함께
     const up = await call(s, t, 'update_draft', { draft_id: mk.data.draft_id, kind: 'sale', date: '2026-12-18', partner_id: 'c1', partner_name: '유니테크', said: '세 대', items: [{ product_id: 'p1', name: 'x', qty: 3, unit_price: 320000 }] });
     assert.equal(up.isError, false, up.text);
     const doc2 = (await db.collection(path).doc(mk.data.draft_id).get()).data();
@@ -56,7 +57,7 @@ test('Firestore 저장소: 연결 → 찾기 → 임시 전표 만들기·고치
     for (const col of ['sales', 'purchases', 'counters']) assert.equal((await db.collection(`users/${s.A}/companies/coA1/${col}`).get()).size, 0, col);
 
     // 다른 계정의 토큰으로는 보이지 않는다
-    const tB = (await connect(s, s.tokB, 'coB1')).tokens.access_token;
+    const tB = (await connect(s, s.tokB)).tokens.access_token;
     assert.equal((await call(s, tB, 'list_drafts')).data.count, 0);
     assert.equal((await call(s, tB, 'discard_draft', { draft_id: mk.data.draft_id })).isError, true);
     assert.equal((await call(s, tB, 'find_customers', { query: '유니' })).data.total, 0);

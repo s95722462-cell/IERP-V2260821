@@ -21,10 +21,14 @@ const AiDrafts = (function () {
 
   let drafts = [];
   let unsubscribe = null;
+  // 한 계정에 회사가 여럿이면 클로드에 말한 회사에 들어간다. 지금 보고 있는 회사가 아닌 곳에
+  // 들어간 임시 전표는 건수만 알려 준다(내용은 그 회사로 바꿔야 보인다 — 자료가 섞이지 않게).
+  let others = [];        // [{ name, count }]
+  let otherUnsubs = [];
 
-  function path() {
+  function path(companyId) {
     const { currentUser } = getAuthState();
-    return `users/${currentUser.safeId}/companies/${curCompanyId()}/aiDrafts`;
+    return `users/${currentUser.safeId}/companies/${companyId || curCompanyId()}/aiDrafts`;
   }
 
   function init() {
@@ -153,14 +157,19 @@ const AiDrafts = (function () {
     if (!root) return;
     const n = drafts.length;
     const loggedIn = !!unsubscribe;
-    root.hidden = !(loggedIn && n);
-    if (!n) toggle(false);
-    document.getElementById('ai-fab-badge').textContent = String(n);
+    const elsewhere = others.filter((o) => o.count > 0);
+    const nOther = elsewhere.reduce((s, o) => s + o.count, 0);
+    root.hidden = !(loggedIn && (n || nOther));
+    if (!n && !nOther) toggle(false);
+    document.getElementById('ai-fab-badge').textContent = String(n + nOther);
     document.getElementById('ai-head-sub').textContent = n ? `${n}건 확인 대기` : '';
     const b = document.getElementById('ai-body');
-    b.innerHTML = n
-      ? `<div class="ai-note ai-lead">클로드에서 만든 임시 전표입니다. 「확인」을 누르면 입력 화면이 열리고, 거기서 저장해야 정식 전표가 됩니다. 그 전에는 재고·합계에 들어가지 않습니다.</div>` + drafts.map(cardHtml).join('')
+    const otherNote = nOther
+      ? `<div class="ai-other" id="ai-other">다른 회사에도 확인을 기다리는 임시 전표가 있습니다: ${elsewhere.map((o) => `<b>${escapeHtml(o.name)}</b> ${o.count}건`).join(', ')}<br><span class="ai-dim">회사를 바꾸면 그 회사의 임시 전표가 보입니다.</span></div>`
       : '';
+    b.innerHTML = (n
+      ? `<div class="ai-note ai-lead">클로드에서 만든 임시 전표입니다. 「확인」을 누르면 입력 화면이 열리고, 거기서 저장해야 정식 전표가 됩니다. 그 전에는 재고·합계에 들어가지 않습니다.</div>` + drafts.map(cardHtml).join('')
+      : (nOther ? `<div class="ai-note ai-lead">지금 보고 있는 회사에는 확인을 기다리는 임시 전표가 없습니다.</div>` : '')) + otherNote;
     b.querySelectorAll('.ai-card').forEach((card) => {
       const id = card.getAttribute('data-draft');
       card.querySelector('[data-act="confirm"]').addEventListener('click', () => confirmDraft(id));
@@ -190,20 +199,30 @@ const AiDrafts = (function () {
 
   // ── 구독 / 정리 ───────────────────────────────────────────
   function startListening() {
-    if (unsubscribe) unsubscribe();
-    drafts = [];
+    stopAll();
     unsubscribe = DbEngine.listen(path(), {
       orderBy: { field: 'createdAt', direction: 'desc' },
       onData: (docs) => { drafts = docs; render(); }
+    });
+    const cur = curCompanyId();
+    (getAuthState().companies || []).filter((c) => c.id && c.id !== cur).slice(0, 20).forEach((c) => {
+      const slot = { name: c.company || '(이름 없음)', count: 0 };
+      others.push(slot);
+      otherUnsubs.push(DbEngine.listen(path(c.id), { orderBy: { field: 'createdAt', direction: 'desc' }, onData: (docs) => { slot.count = docs.length; render(); } }));
     });
     render();
     // 단가·이름은 매출·매입·거래처·품목 자료로 채우므로, 그 자료가 바뀌면 다시 그린다
     [SalesModule, PurchaseModule].forEach((m) => { if (m.onUpdate && !m.__aiHooked) { m.__aiHooked = true; m.onUpdate(() => render()); } });
   }
 
-  function clearData() {
+  function stopAll() {
     if (unsubscribe) { unsubscribe(); unsubscribe = null; }
-    drafts = [];
+    otherUnsubs.forEach((u) => u());
+    otherUnsubs = []; others = []; drafts = [];
+  }
+
+  function clearData() {
+    stopAll();
     render();
   }
 

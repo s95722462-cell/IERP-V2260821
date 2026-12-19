@@ -42,7 +42,7 @@ const jpost = (o, headers) => ({ method: 'POST', headers: { 'Content-Type': 'app
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 
 /** 클로드가 하는 순서 그대로: 401 → 안내 문서 → 등록 → 허용 → 코드 → 토큰 */
-async function connect(s, idToken, companyId, redirect = CALLBACK) {
+async function connect(s, idToken, redirect = CALLBACK) {
   const first = await fetch(s.base + '/mcp', jpost({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }));
   const metaUrl = /resource_metadata="([^"]+)"/.exec(first.headers.get('www-authenticate'))[1];
   const rs = await (await fetch(metaUrl)).json();
@@ -51,7 +51,7 @@ async function connect(s, idToken, companyId, redirect = CALLBACK) {
   const verifier = crypto.randomBytes(40).toString('base64url');
   const request = { response_type: 'code', client_id: reg.client_id, redirect_uri: redirect, state: 'st-1', code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource: rs.resource };
   const page = await fetch(as.authorization_endpoint + '?' + new URLSearchParams(request));
-  const ap = await fetch(s.base + '/authorize/approve', jpost({ id_token: idToken, company_id: companyId, request }));
+  const ap = await fetch(s.base + '/authorize/approve', jpost({ id_token: idToken, request }));
   const apj = await ap.json();
   if (!ap.ok) return { status: ap.status, error: apj.error, first, rs, as, reg, page, request, verifier };
   const back = new URL(apj.redirect);
@@ -62,6 +62,7 @@ async function connect(s, idToken, companyId, redirect = CALLBACK) {
 
 let rid = 100;
 async function call(s, token, name, args) {
+  if (token && typeof token === 'object') { args = { company: token.company, ...(args || {}) }; token = token.token; } // { token, company } = 회사를 정해 둔 호출
   const r = await fetch(s.base + '/mcp', jpost({ jsonrpc: '2.0', id: ++rid, method: 'tools/call', params: { name, arguments: args || {} } }, { Authorization: 'Bearer ' + token }));
   const j = await r.json();
   const text = j.result && j.result.content[0].text;
