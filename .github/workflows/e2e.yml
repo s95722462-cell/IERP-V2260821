@@ -17,6 +17,11 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      # 커넥터 로그인 화면 시험(connector.spec.js)이 functions/ 의 서버를 직접 띄운다
+      - run: npm ci
+        working-directory: functions
+      - run: npm test
+        working-directory: functions
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
       - uses: actions/upload-artifact@v4
