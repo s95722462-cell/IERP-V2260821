@@ -2006,3 +2006,28 @@ test('견적서: 클로드가 만든 임시 견적은 견적 화면으로 열리
   expect(await stockOf(page, 'MR-J4-10B')).toBe(4);
   await expect(page.locator('#ai-fab')).toBeHidden();
 });
+
+test('견적서: 휴대폰에서는 미리보기로 열리고 화면 폭에 맞으며, PDF 파일은 거래처_견적서번호 이름의 한 장으로 나온다', async ({ page }) => {
+  test.setTimeout(60000);
+  await boot(page);
+  await addCustomer(page, '유니테크');
+  await page.evaluate(() => { window.print = () => { window.__printed = (window.__printed || 0) + 1; }; });
+  await addQuote(page, { buyer: '유니테크', item: '출장 설치', qty: 1, price: 350000, notes: '운임 별도' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#qt-list-card .te-card-actions button[data-act="print"]').first().click();
+  expect(await page.evaluate(() => window.__printed)).toBeUndefined();          // 휴대폰은 바로 인쇄하지 않고 미리보기
+  await expect(page.locator('#invoice-print-area .qt-doc')).toBeVisible();
+  await expect(page.locator('#invoice-print-area .qt-kor')).toHaveText('일금 삼십오만 원정');
+  const box = await page.locator('#invoice-print-area .inv-preview-sheet').boundingBox();
+  expect(box.width).toBeLessThanOrEqual(390);
+  const [dl] = await Promise.all([
+    page.waitForEvent('download', { timeout: 45000 }),
+    page.click('#invoice-print-area [data-role="inv-pdf"]')
+  ]);
+  expect(dl.suggestedFilename()).toBe(`유니테크_견적서${today().replace(/-/g, '')}-01.pdf`);
+  const buf = fs.readFileSync(await dl.path());
+  expect(buf.subarray(0, 5).toString()).toBe('%PDF-');
+  expect((buf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length).toBe(1);
+  await page.click('#invoice-print-area [data-role="inv-close"]');
+  await expect(page.locator('#invoice-print-area')).toBeHidden();
+});

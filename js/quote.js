@@ -518,7 +518,7 @@ const QuoteModule = (() => {
   function buildHtml(q, company, buyer, withStamp) {
     const items = q.items || [];
     const kv = (k, v) => v ? `<span>${k}</span><div>${escapeHtml(v)}</div>` : '';
-    const MIN_ROWS = 10; // 품목이 적어도 표가 허전하지 않게 빈 줄을 채운다
+    const MIN_ROWS = 8; // 품목이 적어도 표가 허전하지 않게 빈 줄을 채운다 (A4 한 장에 들어가는 만큼만)
     const filler = items.length < MIN_ROWS
       ? `<tr class="qt-fill"><td></td><td colspan="6">— 이 하 여 백 —</td></tr>` + '<tr class="qt-blank"><td colspan="7"></td></tr>'.repeat(MIN_ROWS - items.length - 1)
       : '';
