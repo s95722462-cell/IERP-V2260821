@@ -823,7 +823,8 @@ test('[회귀] 다른 기기가 이미 지운 매출을 또 지워도 재고가 
 test('하루 첫 접속 시 백업 파일을 자동으로 받고, 같은 날 다시 접속하면 받지 않는다', async ({ page }) => {
   test.setTimeout(60000); // 기다림이 15초쯤 걸려 CI(느린 서버)에서 기본 20초를 넘길 수 있음
   await boot(page);
-  await page.evaluate(() => { sessionStorage.setItem('__autoBackupTest', '1'); localStorage.removeItem('iERP_autoBackupOff'); });
+  // 로그인 상태 유지를 켜고 로그인한 PC(= 내 PC)로 만든다
+  await page.evaluate(() => { sessionStorage.setItem('__autoBackupTest', '1'); localStorage.removeItem('iERP_autoBackupOff'); localStorage.setItem('iERP_keepLoggedIn', '1'); });
   await addCustomer(page, '고객B');
   await addProduct(page, { name: '센서', spec: 'S-100', price: 1000, init: 10 });
 
@@ -853,6 +854,39 @@ test('하루 첫 접속 시 백업 파일을 자동으로 받고, 같은 날 다
   await page.evaluate(() => SettingsModule.scheduleAutoBackup());
   await page.waitForTimeout(5000);
   expect(again).toBe(false);
+});
+
+test('로그인 상태 유지를 켜지 않고 로그인한 PC(공용 PC)에서는 자동 백업 파일을 받지 않는다', async ({ page }) => {
+  test.setTimeout(60000);
+  await boot(page); // 로그인 화면에서 「로그인 상태 유지」를 켜지 않고 로그인
+  expect(await page.evaluate(() => localStorage.getItem('iERP_keepLoggedIn'))).toBe('0');
+  await page.evaluate(() => { sessionStorage.setItem('__autoBackupTest', '1'); localStorage.removeItem('iERP_autoBackupOff'); });
+  await addCustomer(page, '고객C');
+  let got = false;
+  page.on('download', () => { got = true; });
+  await page.evaluate(() => window.onCompanySwitched());
+  await page.waitForTimeout(8000);
+  expect(got, '공용 PC 에 장부 파일이 남으면 안 됨').toBe(false);
+  await nav(page, 'settings');
+  await expect(page.locator('#st-auto-backup-info')).toContainText('자동 백업을 하지 않습니다');
+
+  // 같은 PC 에서 로그인 상태 유지를 켜고 다시 로그인하면 받는다
+  await page.evaluate(async () => { await doLogout(); LayoutShell.showLoginScreen(); });
+  await page.fill('#ls-login-id', 'tester');
+  await page.fill('#ls-login-pw', 'secret123');
+  await page.check('#ls-login-keep');
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 20000 }),
+    page.click('#ls-login-btn')
+  ]);
+  expect(await page.evaluate(() => localStorage.getItem('iERP_keepLoggedIn'))).toBe('1');
+  expect(download.suggestedFilename()).toBe(`iERP_auto_테스트상사_${today()}.json`);
+});
+
+test('이 기능 전에 로그인해 둔 브라우저(기억 값 없음)는 예전처럼 자동 백업한다', async ({ page }) => {
+  await boot(page);
+  expect(await page.evaluate(() => { localStorage.removeItem('iERP_keepLoggedIn'); return isKeepLoggedInPc(); })).toBe(true);
+  expect(await page.evaluate(() => { localStorage.setItem('iERP_keepLoggedIn', '0'); return isKeepLoggedInPc(); })).toBe(false);
 });
 
 // ── 디자인 v2 (A/B 테마 · 아이폰 화면) ─────────────────────────────

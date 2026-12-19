@@ -132,6 +132,7 @@ async function doRegister({ username, password, company }) {
     if (existing) throw new Error('이미 사용 중인 아이디입니다');
 
     await authInstance.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+    rememberKeepLoggedIn(true);
     try {
       await authInstance.createUserWithEmailAndPassword(email, password);
     } catch (err) {
@@ -165,6 +166,7 @@ async function doLogin({ username, password, keepLoggedIn }) {
     await authInstance.setPersistence(
       keepLoggedIn ? firebase.auth.Auth.Persistence.LOCAL : firebase.auth.Auth.Persistence.SESSION
     );
+    rememberKeepLoggedIn(keepLoggedIn);
 
     try {
       await authInstance.signInWithEmailAndPassword(email, password);
@@ -195,6 +197,22 @@ async function doLogin({ username, password, keepLoggedIn }) {
     manualLoginInProgress = false;
   }
 }
+
+/**
+ * 이 브라우저에서 마지막으로 로그인할 때 「로그인 상태 유지」를 켰는지 기억한다.
+ * 자동 백업은 이 값이 켜진 PC(= 내 PC)에서만 한다 — 공용 PC 다운로드 폴더에
+ * 장부 전체가 파일로 남지 않게 하기 위함 (2026-12-19 사용자 결정).
+ * 값: '1' 켬, '0' 끔. 이 기능 전에 로그인해 둔 브라우저는 값이 없다(=켬으로 본다:
+ * 그때부터 로그인이 유지되고 있었다면 로그인 유지를 켠 PC 이기 때문).
+ */
+const KEEP_LOGGED_IN_KEY = 'iERP_keepLoggedIn';
+function rememberKeepLoggedIn(on) {
+  try { localStorage.setItem(KEEP_LOGGED_IN_KEY, on ? '1' : '0'); } catch (e) { /* 사생활 보호 모드 등 */ }
+}
+function isKeepLoggedInPc() {
+  try { return localStorage.getItem(KEEP_LOGGED_IN_KEY) !== '0'; } catch (e) { return false; }
+}
+window.isKeepLoggedInPc = isKeepLoggedInPc;
 
 async function doLogout() {
   try {

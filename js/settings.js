@@ -73,7 +73,7 @@ const SettingsModule = (() => {
           <input type="file" id="st-restore-file" accept=".json" style="display:none">
         </div>
         <div class="alert-banner" style="margin:12px 0 0;display:flex;gap:8px;align-items:flex-start">${uiIcon('warn')}<span>복원하면 현재 회사의 거래처·품목·매출·매입 데이터가 백업 파일 내용으로 전부 교체됩니다(되돌릴 수 없음).</span></div>
-        <label class="ls-chk" style="margin-top:12px"><input type="checkbox" id="st-auto-backup"> 매일 처음 접속할 때 자동으로 백업 파일 내려받기 (이 브라우저)</label>
+        <label class="ls-chk" style="margin-top:12px"><input type="checkbox" id="st-auto-backup"> 매일 처음 접속할 때 자동으로 백업 파일 내려받기 (로그인 상태 유지를 켜고 로그인한 이 브라우저에서만)</label>
         <div id="st-auto-backup-info" style="font-size:12px;color:var(--text2);margin-top:4px"></div>
       </div>
     `;
@@ -424,6 +424,10 @@ const SettingsModule = (() => {
     const el = document.getElementById('st-auto-backup-info');
     if (!el) return;
     const { currentUser } = getAuthState();
+    if (isAutoBackupOn() && !isKeepLoggedInPc()) {
+      el.textContent = '로그인 상태 유지를 켜지 않고 로그인해서 이 PC 에서는 자동 백업을 하지 않습니다 (공용 PC 에 장부 파일이 남지 않게). 내 PC 라면 로그아웃 후 「로그인 상태 유지」를 켜고 다시 로그인하세요.';
+      return;
+    }
     const last = currentUser && curCompanyId() ? storageGet(autoBackupKey()) : null;
     el.textContent = last ? `이 회사의 마지막 자동 백업: ${last} (다운로드 폴더의 iERP_auto_...json)` : '';
   }
@@ -435,7 +439,7 @@ const SettingsModule = (() => {
   function scheduleAutoBackup() {
     clearInterval(autoBackupTimer);
     renderAutoBackupInfo();
-    if (!isAutoBackupOn()) return;
+    if (!isAutoBackupOn() || !isKeepLoggedInPc()) return; // 공용 PC(로그인 유지 안 함)는 받지 않는다
     let waited = 0;
     autoBackupTimer = setInterval(() => {
       waited += 2000;
