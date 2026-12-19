@@ -1,0 +1,204 @@
+// tools.js — 클로드에게 내주는 기능 6개 (iERP 커넥터)
+//
+// 원칙
+//  · 장부(매출·매입·재고)는 읽지도 쓰지도 않는다. 쓰는 곳은 「AI 임시 전표」(aiDrafts) 뿐이고,
+//    사람이 iERP 에서 확인·저장해야 정식 전표가 된다.
+//  · 클로드에게 나가는 것은 거래처·품목의 id·이름·규격과 임시 전표 내용뿐이다.
+//    단가·원가·재고·사업자번호·연락처는 내보내지 않는다.
+//  · 클로드가 준 id 는 실제 목록에 있을 때만 믿는다.
+'use strict';
+
+const MAX_DRAFTS = 100;
+const MAX_ITEMS = 50;
+
+const norm = (s) => String(s || '').toLowerCase().replace(/[\s\-_/.,()·]/g, '');
+const str = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
+
+function todayKst(now) {
+  return new Date(now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+class ToolError extends Error {}
+
+const ITEM_SCHEMA = {
+  type: 'object',
+  properties: {
+    product_id: { type: 'string', description: 'find_products 로 찾은 품목 id. 목록에 없는 품목이면 빈 문자열.' },
+    name: { type: 'string', description: '품목명. 목록에서 찾았으면 그 이름 그대로.' },
+    spec: { type: 'string', description: '규격. 없으면 빈 문자열.' },
+    qty: { type: 'number', description: '수량(양수).' },
+    unit_price: { type: 'number', description: '부가세를 뺀 단가(원). 사용자가 단가를 말하지 않았으면 이 칸을 넣지 않는다 — iERP 가 최근 거래 단가로 채운다. 지어내지 않는다.' },
+    is_return: { type: 'boolean', description: '매출 반품이면 true.' }
+  },
+  required: ['name', 'qty']
+};
+
+const DRAFT_PROPS = {
+  kind: { type: 'string', enum: ['sale', 'purchase'], description: 'sale = 매출(판 것), purchase = 매입(산 것).' },
+  date: { type: 'string', description: '거래 날짜 YYYY-MM-DD. 사용자가 말하지 않았으면 넣지 않는다(오늘로 들어감).' },
+  partner_id: { type: 'string', description: 'find_customers 로 찾은 거래처 id. 목록에 없으면 빈 문자열.' },
+  partner_name: { type: 'string', description: '거래처 이름. 목록에서 찾았으면 그 이름 그대로.' },
+  items: { type: 'array', minItems: 1, maxItems: MAX_ITEMS, items: ITEM_SCHEMA },
+  memo: { type: 'string', description: '비고. 없으면 넣지 않는다.' },
+  said: { type: 'string', description: '사용자가 한 말을 그대로(확인 화면에 전표와 나란히 보여 준다).' }
+};
+
+const TOOLS = [
+  {
+    name: 'find_customers',
+    title: '거래처 찾기',
+    description: 'iERP 에 등록된 거래처를 이름으로 찾는다. id 와 이름만 돌려준다. 임시 전표를 만들기 전에 거래처 id 를 찾을 때 쓴다.',
+    inputSchema: { type: 'object', properties: { query: { type: 'string', description: '거래처 이름의 일부. 예: "유니테크"' } }, required: ['query'] },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  },
+  {
+    name: 'find_products',
+    title: '품목 찾기',
+    description: 'iERP 에 등록된 품목을 품목명·규격으로 찾는다. id·이름·규격만 돌려준다(단가·재고는 없음). 임시 전표를 만들기 전에 품목 id 를 찾을 때 쓴다.',
+    inputSchema: { type: 'object', properties: { query: { type: 'string', description: '품목명이나 규격의 일부. 띄어 쓰면 모두 들어 있는 것만. 예: "MR-J4 10B"' } }, required: ['query'] },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  },
+  {
+    name: 'list_drafts',
+    title: '임시 전표 목록',
+    description: 'iERP 에서 사람의 확인을 기다리는 AI 임시 전표를 보여 준다. 정식 전표(장부)는 여기에 없다.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  },
+  {
+    name: 'create_draft',
+    title: '임시 전표 만들기',
+    description: '매출 또는 매입의 AI 임시 전표를 하나 만든다. 장부·재고에는 들어가지 않으며, 사용자가 iERP 에서 「확인」을 눌러 저장해야 정식 전표가 된다.',
+    inputSchema: { type: 'object', properties: DRAFT_PROPS, required: ['kind', 'partner_name', 'items'] },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+  },
+  {
+    name: 'update_draft',
+    title: '임시 전표 고치기',
+    description: '아직 확인하지 않은 AI 임시 전표를 고친다. 고친 뒤의 전표 전체를 다시 보낸다(보낸 내용으로 바뀐다). 정식 전표는 고칠 수 없다.',
+    inputSchema: { type: 'object', properties: { draft_id: { type: 'string', description: 'create_draft 나 list_drafts 가 준 id.' }, ...DRAFT_PROPS }, required: ['draft_id', 'kind', 'partner_name', 'items'] },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: 'discard_draft',
+    title: '임시 전표 버리기',
+    description: '아직 확인하지 않은 AI 임시 전표를 버린다. 장부에는 영향이 없다. 정식 전표는 지울 수 없다.',
+    inputSchema: { type: 'object', properties: { draft_id: { type: 'string' } }, required: ['draft_id'] },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
+  }
+];
+
+const INSTRUCTIONS = [
+  'iERP(매출·매입 관리)의 「AI 임시 전표」를 만드는 커넥터입니다.',
+  '사용자가 거래를 말하면: find_customers 와 find_products 로 id 를 찾고 → create_draft 로 임시 전표를 만듭니다.',
+  '후보가 여럿이라 하나로 정할 수 없으면 만들기 전에 사용자에게 물어봅니다. 목록에 없는 거래처·품목은 id 를 비워 두고 말한 이름 그대로 넣습니다.',
+  '사용자가 말하지 않은 단가·수량·날짜는 지어내지 않습니다. 단가를 말하지 않았으면 unit_price 를 넣지 않습니다. "부가세 포함"이라고 하면 1.1 로 나눈 값을 넣습니다.',
+  '만든 뒤에는 임시 전표이며 iERP 에서 확인·저장해야 정식 전표가 된다고 알려 줍니다. 이 커넥터로는 장부·단가·재고를 볼 수 없습니다.'
+].join('\n');
+
+function search(rows, query, pick) {
+  const tokens = String(query || '').split(/\s+/).map(norm).filter(Boolean);
+  if (!tokens.length) throw new ToolError('찾을 말을 넣어 주세요.');
+  const hit = rows.filter((r) => { const hay = norm(pick(r)); return tokens.every((t) => hay.includes(t)); });
+  // 이름이 정확히 같은 것을 앞으로
+  const q = tokens.join('');
+  hit.sort((a, b) => (norm(pick(b)) === q) - (norm(pick(a)) === q) || pick(a).length - pick(b).length);
+  return { total: hit.length, rows: hit.slice(0, 20) };
+}
+
+/** 클로드가 준 전표 내용을 저장 형식으로 맞춘다 (js/ai-drafts.js 가 읽는 형식). */
+function buildDraft(a, customers, products, now) {
+  const kind = a.kind === 'purchase' ? 'purchase' : a.kind === 'sale' ? 'sale' : null;
+  if (!kind) throw new ToolError('kind 는 sale(매출) 또는 purchase(매입) 이어야 합니다.');
+  let date = str(a.date, 10);
+  if (!date) date = todayKst(now);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) throw new ToolError('날짜는 YYYY-MM-DD 로 넣어 주세요.');
+  const partner = customers.find((c) => c.id === a.partner_id) || null;
+  const partnerName = partner ? partner.name : str(a.partner_name, 80);
+  if (!partnerName) throw new ToolError('거래처 이름이 필요합니다.');
+  if (!Array.isArray(a.items) || !a.items.length) throw new ToolError('품목이 한 줄 이상 필요합니다.');
+  if (a.items.length > MAX_ITEMS) throw new ToolError(`품목은 한 전표에 ${MAX_ITEMS}줄까지입니다.`);
+  const items = a.items.map((it, i) => {
+    const p = products.find((x) => x.id === (it && it.product_id)) || null;
+    const item = p ? p.name : str(it && it.name, 120);
+    if (!item) throw new ToolError(`${i + 1}번째 줄에 품목명이 없습니다.`);
+    let qty = Math.abs(num(it.qty));
+    if (!(qty > 0)) throw new ToolError(`${i + 1}번째 줄의 수량이 올바르지 않습니다.`);
+    if (kind === 'sale' && it.is_return === true) qty = -qty; // 매출 화면의 반품과 같은 표시(음수)
+    const price = num(it.unit_price);
+    const said = it.unit_price !== undefined && it.unit_price !== null && price >= 0;
+    return {
+      item, spec: p ? (p.spec || '') : str(it.spec, 120), qty,
+      unitPrice: said ? Math.round(price) : -1,   // -1 = 말하지 않음 → iERP 화면이 최근 단가로 채운다
+      productId: p ? p.id : '',
+      priceFrom: said ? 'said' : 'auto'
+    };
+  });
+  return { kind, date, partnerId: partner ? partner.id : '', partnerName, items, memo: str(a.memo, 200), said: str(a.said, 600), source: 'claude' };
+}
+
+/** 클로드에게 돌려주는 모양 — iERP 가 채운 단가는 내보내지 않는다. */
+function viewDraft(d) {
+  return {
+    draft_id: d.id, kind: d.kind, date: d.date,
+    partner_id: d.partnerId || '', partner_name: d.partnerName || '', partner_registered: !!d.partnerId,
+    items: (d.items || []).map((it) => ({
+      product_id: it.productId || '', name: it.item, spec: it.spec || '', qty: Math.abs(Number(it.qty) || 0),
+      unit_price: it.priceFrom === 'said' ? it.unitPrice : null, is_return: Number(it.qty) < 0, product_registered: !!it.productId
+    })),
+    memo: d.memo || '', status: '확인 대기 (iERP 에서 확인·저장해야 정식 전표가 됩니다)'
+  };
+}
+
+/**
+ * @param {object} store  store.js 의 저장소
+ * @param {{safeId:string, companyId:string}} who  토큰에 묶인 계정·회사
+ */
+async function callTool(store, who, name, args, now) {
+  const a = args && typeof args === 'object' ? args : {};
+  const { safeId, companyId } = who;
+  switch (name) {
+    case 'find_customers': {
+      const r = search(await store.listCustomers(safeId, companyId), a.query, (c) => c.name || '');
+      return { total: r.total, shown: r.rows.length, customers: r.rows.map((c) => ({ id: c.id, name: c.name })) };
+    }
+    case 'find_products': {
+      const r = search(await store.listProducts(safeId, companyId), a.query, (p) => (p.name || '') + ' ' + (p.spec || ''));
+      return { total: r.total, shown: r.rows.length, products: r.rows.map((p) => ({ id: p.id, name: p.name, spec: p.spec || '' })) };
+    }
+    case 'list_drafts': {
+      const ds = await store.listDrafts(safeId, companyId);
+      return { count: ds.length, drafts: ds.map(viewDraft) };
+    }
+    case 'create_draft': {
+      const [customers, products, existing] = await Promise.all([store.listCustomers(safeId, companyId), store.listProducts(safeId, companyId), store.listDrafts(safeId, companyId)]);
+      if (existing.length >= MAX_DRAFTS) throw new ToolError(`확인을 기다리는 임시 전표가 ${MAX_DRAFTS}건입니다. iERP 에서 확인하거나 버린 뒤 다시 해 주세요.`);
+      const d = buildDraft(a, customers, products, now);
+      const id = await store.addDraft(safeId, companyId, d);
+      return viewDraft({ id, ...d });
+    }
+    case 'update_draft': {
+      const id = str(a.draft_id, 80);
+      const cur = id && await store.getDraft(safeId, companyId, id);
+      if (!cur) throw new ToolError('그 임시 전표가 없습니다. 이미 확인했거나 버린 것일 수 있습니다.');
+      const [customers, products] = await Promise.all([store.listCustomers(safeId, companyId), store.listProducts(safeId, companyId)]);
+      const d = buildDraft(a, customers, products, now);
+      if (!d.said) d.said = cur.said || '';
+      else if (cur.said && cur.said !== d.said) d.said = (cur.said + ' → ' + d.said).slice(-600);
+      await store.updateDraft(safeId, companyId, id, d);
+      return viewDraft({ id, ...d });
+    }
+    case 'discard_draft': {
+      const id = str(a.draft_id, 80);
+      const cur = id && await store.getDraft(safeId, companyId, id);
+      if (!cur) throw new ToolError('그 임시 전표가 없습니다. 이미 확인했거나 버린 것일 수 있습니다.');
+      await store.deleteDraft(safeId, companyId, id);
+      return { discarded: id };
+    }
+    default:
+      throw new ToolError('없는 기능입니다: ' + name);
+  }
+}
+
+module.exports = { TOOLS, INSTRUCTIONS, callTool, ToolError, buildDraft, viewDraft, MAX_DRAFTS };

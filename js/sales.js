@@ -133,7 +133,7 @@ const SalesModule = (() => {
     bindSaveButton(document.getElementById('sl-save-btn'), save, () => {
       const draftId = pendingDraftId;
       closePanel();
-      if (draftId && typeof AiChat !== "undefined") AiChat.draftConfirmed(draftId);
+      if (draftId && typeof AiDrafts !== "undefined") AiDrafts.draftConfirmed(draftId);
     });
     document.getElementById('sl-cancel-btn').addEventListener('click', closePanel);
     document.getElementById('sl-add-row-btn').addEventListener('click', () => addRow());
@@ -495,7 +495,7 @@ const SalesModule = (() => {
     document.getElementById('sl-save-btn').textContent = '저장';
   }
 
-  /** AI 임시 전표(ai-chat.js)를 입력 화면에 채워 연다. 여기서 저장해야 정식 전표가 된다 —
+  /** AI 임시 전표(ai-drafts.js)를 입력 화면에 채워 연다. 여기서 저장해야 정식 전표가 된다 —
    * 전표번호·FIFO 원가·재고 확인은 평소 저장과 똑같이 거친다. */
   let pendingDraftId = null;
   function startFromDraft(d) {

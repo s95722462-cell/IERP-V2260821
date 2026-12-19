@@ -100,7 +100,7 @@ const PurchaseModule = (() => {
     bindSaveButton(document.getElementById('pu-save-btn'), save, () => {
       const draftId = pendingDraftId;
       closePanel();
-      if (draftId && typeof AiChat !== "undefined") AiChat.draftConfirmed(draftId);
+      if (draftId && typeof AiDrafts !== "undefined") AiDrafts.draftConfirmed(draftId);
     });
     document.getElementById('pu-cancel-btn').addEventListener('click', closePanel);
     document.getElementById('pu-add-row-btn').addEventListener('click', () => addRow());
@@ -315,7 +315,7 @@ const PurchaseModule = (() => {
     document.getElementById('pu-save-btn').textContent = '저장';
   }
 
-  /** AI 임시 전표(ai-chat.js)를 입력 화면에 채워 연다. 여기서 저장해야 정식 전표가 된다. */
+  /** AI 임시 전표(ai-drafts.js)를 입력 화면에 채워 연다. 여기서 저장해야 정식 전표가 된다. */
   let pendingDraftId = null;
   function startFromDraft(d) {
     resetForm();

@@ -1,0 +1,211 @@
+// ══════════════════════════════════════════════════════════════
+// ai-drafts.js — 「AI 임시 전표」 확인 화면
+// iERP 2.0
+//
+// 임시 전표는 클로드 앱에서 만든다: 클로드에 iERP 커넥터(functions/)를 연결해 두고
+// "유니테크에 MR-J4-10B 2대 매출" 처럼 말하면, 커넥터가 이 회사의 aiDrafts 에 넣는다.
+// 이 화면은 그것을 보여 주고, 「확인」을 누르면 기존 매출·매입 입력 화면을 그 내용으로 연다.
+// 거기서 저장해야 정식 전표가 된다 — 전표번호·FIFO 원가·재고 확인은 전부 기존 save() 가 한다.
+//
+// 임시 전표는 따로 떨어진 곳(aiDrafts)에 있어 재고·매출 합계·원장·홈택스 엑셀에 들어가지 않는다.
+// 임시 전표가 하나도 없으면 이 화면의 단추·띠는 보이지 않는다(커넥터를 안 쓰는 회사는 달라지는 것이 없다).
+//
+// 데이터 경로: users/{safeId}/companies/{companyId}/aiDrafts/{id}
+//   { kind:'sale'|'purchase', date, partnerId, partnerName, memo, said, source,
+//     items:[{ item, spec, qty(매출 반품은 음수), unitPrice(-1 = 말하지 않음), productId, priceFrom:'said'|'auto' }] }
+// ══════════════════════════════════════════════════════════════
+
+const AiDrafts = (function () {
+  const KIND_LABEL = { sale: '매출', purchase: '매입' };
+  const PRICE_NOTE = { recent: '최근 거래 단가', base: '품목 기준단가', none: '단가 없음 — 확인 때 넣어 주세요' };
+
+  let drafts = [];
+  let unsubscribe = null;
+
+  function path() {
+    const { currentUser } = getAuthState();
+    return `users/${currentUser.safeId}/companies/${curCompanyId()}/aiDrafts`;
+  }
+
+  function init() {
+    if (document.getElementById('ai-root')) return;
+    const wrap = document.createElement('div');
+    wrap.id = 'ai-root';
+    wrap.hidden = true; // 임시 전표가 있을 때만 보인다
+    wrap.innerHTML = `
+      <button type="button" class="ai-fab" id="ai-fab" title="확인을 기다리는 AI 임시 전표" aria-label="AI 임시 전표 보기">
+        <span>AI</span><span class="ai-fab-badge" id="ai-fab-badge">0</span>
+      </button>
+      <div class="ai-panel" id="ai-panel" hidden role="dialog" aria-label="AI 임시 전표">
+        <div class="ai-head">
+          <b>AI 임시 전표</b>
+          <span class="ai-head-sub" id="ai-head-sub"></span>
+          <button type="button" class="ai-x" id="ai-close" aria-label="닫기">✕</button>
+        </div>
+        <div class="ai-body" id="ai-body"></div>
+      </div>`;
+    document.body.appendChild(wrap);
+    document.getElementById('ai-fab').addEventListener('click', () => toggle());
+    document.getElementById('ai-close').addEventListener('click', () => toggle(false));
+  }
+
+  function toggle(open) {
+    const p = document.getElementById('ai-panel');
+    const show = open === undefined ? p.hidden : open;
+    p.hidden = !show;
+    document.body.classList.toggle('ai-open', show);
+  }
+
+  // ── 단가 채우기 ───────────────────────────────────────────
+  // 클로드에게는 단가를 내주지 않는다. 말하지 않은 단가는 여기(로그인한 화면)에서 채운다:
+  // 그 거래처의 최근 단가 → (매출만) 품목 기준단가 → 없음.
+  function recentPrices(kind, partyId) {
+    const m = new Map();
+    if (!partyId) return m;
+    const rows = kind === 'sale'
+      ? SalesModule.getCache().filter((r) => r.buyerId === partyId && rawNum(r.qty) > 0)
+      : PurchaseModule.getCache().filter((r) => r.vendorId === partyId && rawNum(r.qty) > 0);
+    rows.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+      .forEach((r) => { const k = (r.item || '') + '|' + (r.spec || ''); if (!m.has(k)) m.set(k, rawNum(r.unitPrice)); });
+    return m;
+  }
+
+  /** 저장된 임시 전표를 화면·입력 폼에 쓸 모양으로 맞춘다. 지워진 거래처·품목의 id 는 버린다. */
+  function resolve(d) {
+    const kind = d.kind === 'purchase' ? 'purchase' : 'sale';
+    const partner = CustomersModule.getCache().find((c) => c.id === d.partnerId) || null;
+    const products = ProductsModule.getCache();
+    const recent = recentPrices(kind, partner && partner.id);
+    const items = (Array.isArray(d.items) ? d.items : []).map((it) => {
+      const p = products.find((x) => x.id === it.productId) || null;
+      const item = p ? p.name : String(it.item || '');
+      const spec = p ? (p.spec || '') : String(it.spec || '');
+      let qty = rawNum(it.qty) || 1;
+      if (kind === 'purchase') qty = Math.abs(qty);
+      let unitPrice = rawNum(it.unitPrice);
+      let priceFrom = 'said';
+      if (it.priceFrom !== 'said' || !(unitPrice >= 0)) {
+        const r = recent.get(item + '|' + spec);
+        if (r !== undefined) { unitPrice = r; priceFrom = 'recent'; }
+        else if (kind === 'sale' && p && rawNum(p.price) > 0) { unitPrice = rawNum(p.price); priceFrom = 'base'; }
+        else { unitPrice = 0; priceFrom = 'none'; }
+      }
+      return { item, spec, qty, unitPrice, productId: p ? p.id : '', priceFrom };
+    }).filter((it) => it.item);
+    return {
+      id: d.id, kind, items,
+      date: /^\d{4}-\d{2}-\d{2}$/.test(d.date || '') ? d.date : todayStr(),
+      partnerId: partner ? partner.id : '',
+      partnerName: partner ? partner.name : String(d.partnerName || ''),
+      memo: String(d.memo || ''), said: String(d.said || '')
+    };
+  }
+
+  // ── 확인 / 버리기 ─────────────────────────────────────────
+  /** 「확인」 — 기존 입력 화면을 이 내용으로 연다. 거기서 저장을 눌러야 정식 전표가 된다. */
+  function confirmDraft(id) {
+    const raw = drafts.find((x) => x.id === id);
+    if (!raw) return;
+    const d = resolve(raw);
+    toggle(false);
+    LayoutShell.navigate(d.kind === 'purchase' ? 'purchase' : 'sales');
+    (d.kind === 'purchase' ? PurchaseModule : SalesModule).startFromDraft(d);
+  }
+
+  async function discard(id) {
+    if (!confirm('이 임시 전표를 버릴까요? (장부에는 아무것도 들어가지 않았습니다)')) return;
+    await deleteDoc(path(), id);
+  }
+
+  /** 매출·매입 화면에서 임시 전표를 정식 저장한 직후 불린다. */
+  async function draftConfirmed(id) {
+    try { await deleteDoc(path(), id); } catch (e) { console.error('[AI 임시 전표 지우기 실패]', e); }
+  }
+
+  // ── 그리기 ────────────────────────────────────────────────
+  function cardHtml(raw) {
+    const d = resolve(raw);
+    const sub = d.items.reduce((s, it) => s + rawNum(it.qty) * rawNum(it.unitPrice), 0);
+    const vat = Math.round(sub * 0.1);
+    const rows = d.items.map((it) => `
+      <tr>
+        <td>${escapeHtml(it.item)}${it.spec ? ` <span class="ai-dim">${escapeHtml(it.spec)}</span>` : ''}${it.productId ? '' : ' <span class="ai-warn">새 품목</span>'}</td>
+        <td class="r">${fmtNum(it.qty)}</td>
+        <td class="r">${fmtNum(it.unitPrice)}${PRICE_NOTE[it.priceFrom] ? `<div class="ai-note">${PRICE_NOTE[it.priceFrom]}</div>` : ''}</td>
+      </tr>`).join('');
+    return `
+      <div class="ai-card" data-draft="${escapeHtml(d.id)}">
+        <div class="ai-card-top"><span class="ai-tag ai-tag-${d.kind}">AI 임시 · ${KIND_LABEL[d.kind]}</span><span class="ai-dim">${escapeHtml(d.date)}</span></div>
+        ${d.said ? `<div class="ai-said"><span class="ai-dim">내가 한 말</span> ${escapeHtml(d.said)}</div>` : ''}
+        <div class="ai-partner">${escapeHtml(d.partnerName || '(거래처 없음)')}${d.partnerId ? '' : ' <span class="ai-warn">등록 안 된 거래처</span>'}</div>
+        <table class="ai-items"><thead><tr><th>품목</th><th class="r">수량</th><th class="r">단가</th></tr></thead><tbody>${rows}</tbody></table>
+        <div class="ai-total">공급가액 ${fmtNum(sub)} + 부가세 ${fmtNum(vat)} = <b>${fmtNum(sub + vat)}</b></div>
+        ${d.memo ? `<div class="ai-dim">비고: ${escapeHtml(d.memo)}</div>` : ''}
+        <div class="ai-actions">
+          <button type="button" class="ls-btn-primary" data-act="confirm">확인</button>
+          <button type="button" data-act="discard">버리기</button>
+        </div>
+      </div>`;
+  }
+
+  function render() {
+    const root = document.getElementById('ai-root');
+    if (!root) return;
+    const n = drafts.length;
+    const loggedIn = !!unsubscribe;
+    root.hidden = !(loggedIn && n);
+    if (!n) toggle(false);
+    document.getElementById('ai-fab-badge').textContent = String(n);
+    document.getElementById('ai-head-sub').textContent = n ? `${n}건 확인 대기` : '';
+    const b = document.getElementById('ai-body');
+    b.innerHTML = n
+      ? `<div class="ai-note ai-lead">클로드에서 만든 임시 전표입니다. 「확인」을 누르면 입력 화면이 열리고, 거기서 저장해야 정식 전표가 됩니다. 그 전에는 재고·합계에 들어가지 않습니다.</div>` + drafts.map(cardHtml).join('')
+      : '';
+    b.querySelectorAll('.ai-card').forEach((card) => {
+      const id = card.getAttribute('data-draft');
+      card.querySelector('[data-act="confirm"]').addEventListener('click', () => confirmDraft(id));
+      card.querySelector('[data-act="discard"]').addEventListener('click', () => discard(id));
+    });
+    renderBanners();
+  }
+
+  /** 매출·매입 화면 맨 위에 "확인을 기다리는 임시 전표"를 알린다 (목록 표에는 섞지 않는다). */
+  function renderBanners() {
+    [['sales', 'sale'], ['purchase', 'purchase']].forEach(([panel, kind]) => {
+      const host = document.getElementById('panel-' + panel);
+      if (!host) return;
+      let el = host.querySelector(':scope > .ai-banner');
+      const n = unsubscribe ? drafts.filter((d) => (d.kind === 'purchase' ? 'purchase' : 'sale') === kind).length : 0;
+      if (!n) { if (el) el.remove(); return; }
+      if (!el) {
+        el = document.createElement('button');
+        el.type = 'button';
+        el.className = 'ai-banner';
+        el.addEventListener('click', () => toggle(true));
+        host.insertBefore(el, host.firstChild);
+      }
+      el.textContent = `AI 임시 ${KIND_LABEL[kind]} 전표 ${n}건이 확인을 기다립니다 — 눌러서 보기 (확인 전에는 아래 목록·재고·합계에 들어가지 않습니다)`;
+    });
+  }
+
+  // ── 구독 / 정리 ───────────────────────────────────────────
+  function startListening() {
+    if (unsubscribe) unsubscribe();
+    drafts = [];
+    unsubscribe = DbEngine.listen(path(), {
+      orderBy: { field: 'createdAt', direction: 'desc' },
+      onData: (docs) => { drafts = docs; render(); }
+    });
+    render();
+    // 단가·이름은 매출·매입·거래처·품목 자료로 채우므로, 그 자료가 바뀌면 다시 그린다
+    [SalesModule, PurchaseModule].forEach((m) => { if (m.onUpdate && !m.__aiHooked) { m.__aiHooked = true; m.onUpdate(() => render()); } });
+  }
+
+  function clearData() {
+    if (unsubscribe) { unsubscribe(); unsubscribe = null; }
+    drafts = [];
+    render();
+  }
+
+  return { init, startListening, clearData, draftConfirmed, toggle, getDrafts: () => drafts };
+})();

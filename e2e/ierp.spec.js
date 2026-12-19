@@ -22,7 +22,7 @@ test.beforeEach(async ({ page }) => {
     if (url.includes('gstatic.com/firebasejs/')) {
       return route.fulfill({ contentType: 'application/javascript', body: url.includes('app-compat') ? MOCK : '/* stub */' });
     }
-    if (/googleapis\.com|firebaseio\.com|firebaseapp\.com|firebase\.google|cloudfunctions\.net|run\.app/.test(url)) {
+    if (/googleapis\.com|firebaseio\.com|firebaseapp\.com|firebase\.google|cloudfunctions\.net|run\.app|anthropic\.com|claude\.ai/.test(url)) {
       realFirebaseHits.push(url);
       return route.abort();
     }
@@ -1617,82 +1617,46 @@ test('매출 내역 조회 줄: 휴대폰 세로·가로·좁은 창에서 조�
   }
 });
 
-
-// ── AI 대화 입력 (ai-chat.js) — 중계 서버는 가짜로 바꿔 끼운다(Claude 를 부르지 않음) ──
-async function mockAi(page, handler) {
-  const calls = [];
-  await page.route(/cloudfunctions\.net\/aiChat/, async (route) => {
-    const req = route.request();
-    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'POST, OPTIONS' };
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors, body: '' }); // 브라우저의 사전 확인 요청
-    const data = JSON.parse(req.postData()).data;
-    calls.push({ data, auth: req.headers()['authorization'] });
-    const out = await handler(data, calls.length);
-    if (out && out.__error) return route.fulfill({ status: out.status || 500, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { message: out.__error, status: 'INTERNAL' } }) });
-    return route.fulfill({ headers: cors, contentType: 'application/json', body: JSON.stringify({ result: out }) });
-  });
-  return calls;
-}
-const aiSay = async (page, text) => { await page.fill('#ai-text', text); await page.click('#ai-send'); };
+// ── AI 임시 전표 (ai-drafts.js) ─────────────────────────────────
+// 임시 전표는 클로드 커넥터(functions/)가 넣는다. 여기서는 커넥터가 넣는 것과 같은 모양의
+// 문서를 직접 넣고, 화면이 그것을 확인·저장으로 잇는지 본다. (커넥터 자체의 시험은 functions/test)
+const seedDraft = async (page, d) => page.evaluate(async ([p, doc]) => (await addDoc(p, doc)).id, [await coPath(page, 'aiDrafts'), { memo: '', said: '', source: 'claude', ...d }]);
 const idOf = async (page, col, name) => (await dump(page, col)).find((x) => x.name === name).id;
+const stockOf = (page, name) => page.evaluate((n) => StockModule.computeStock().find((s) => s.name === n).current, name);
 
-test('AI 대화 입력: 말 → 임시 전표(장부 밖) → 고치기 → 확인·저장하면 정식 전표, 임시 전표는 사라진다', async ({ page }) => {
+test('AI 임시 전표: 없으면 아무것도 안 보이고, 생기면 장부 밖에 보인다 → 확인·저장하면 정식 전표가 되고 임시 전표는 사라진다', async ({ page }) => {
   await boot(page);
   await addCustomer(page, '유니테크');
   await addProduct(page, { name: 'MR-J4-10B', spec: '100W', price: 350000, init: 10 });
   const cid = await idOf(page, 'customers', '유니테크');
   const pid = await idOf(page, 'products', 'MR-J4-10B');
-  const mk = (qty, price) => ({ kind: 'sale', date: '2026-12-18', partner_id: cid, partner_name: '유니테크', memo: '', items: [{ product_id: pid, name: 'MR-J4-10B', spec: '100W', qty, unit_price: price, is_return: false }] });
-  const calls = await mockAi(page, (data, n) => n === 1
-    ? { action: 'draft', target: 'new', reply: '유니테크 매출 임시 전표를 만들었습니다.', draft: mk(2, -1) }
-    : { action: 'draft', target: 'update', reply: '수량을 3대로 고쳤습니다.', draft: mk(3, 320000) });
+  await expect(page.locator('#ai-fab')).toBeHidden();              // 커넥터를 안 쓰는 회사는 달라지는 것이 없다
+  await nav(page, 'sales');
+  await expect(page.locator('#panel-sales > .ai-banner')).toHaveCount(0);
 
+  const did = await seedDraft(page, { kind: 'sale', date: '2026-12-18', partnerId: cid, partnerName: '유니테크', said: '유니테크에 제이포 2대 매출, 어제',
+    items: [{ item: 'MR-J4-10B', spec: '100W', qty: 2, unitPrice: -1, productId: pid, priceFrom: 'auto' }] });
   await expect(page.locator('#ai-fab')).toBeVisible();
-  await page.click('#ai-fab');
-  await aiSay(page, '유니테크에 MR-J4-10B 2대 매출, 어제');
-  const card = page.locator('#ai-body .ai-card');
-  await expect(card).toBeVisible();
-  await expect(card).toContainText('유니테크');
-  await expect(card).toContainText('내가 한 말');
-  await expect(card).toContainText('품목 기준단가'); // 단가를 말하지 않아 기준단가 350,000 을 채움
-  await expect(card).toContainText('350,000');
-  await expect(card).toContainText('770,000');      // 2 × 350,000 + 부가세
-
-  // 서버로 간 것: 로그인 토큰, 거래처·품목 이름. 단가·재고는 가지 않는다
-  expect(calls[0].auth).toBe('Bearer mock-id-token');
-  expect(calls[0].data.customers).toEqual([{ id: cid, name: '유니테크' }]);
-  expect(calls[0].data.products).toEqual([{ id: pid, name: 'MR-J4-10B', spec: '100W' }]);
-  expect(JSON.stringify(calls[0].data)).not.toContain('350000');
-  expect(calls[0].data.draft).toBeNull();
-
-  // 임시 전표는 aiDrafts 에만 있고 매출·재고에는 없다
-  let drafts = await dump(page, 'aiDrafts');
-  expect(drafts.length).toBe(1);
-  expect((await dump(page, 'sales')).length).toBe(0);
-  expect(await page.evaluate(() => StockModule.computeStock().find((s) => s.name === 'MR-J4-10B').current)).toBe(10);
   await expect(page.locator('#ai-fab-badge')).toHaveText('1');
+  await expect(page.locator('#panel-sales > .ai-banner')).toContainText('1건');
+  expect((await dump(page, 'sales')).length).toBe(0);              // 장부에는 없다
+  expect(await stockOf(page, 'MR-J4-10B')).toBe(10);
 
-  // 고치기 — 현재 초안이 함께 가고, 같은 임시 전표가 바뀐다(새로 생기지 않음)
-  await aiSay(page, '수량 3대로 바꾸고 단가 32만');
-  await expect(card.last()).toContainText('320,000');
-  await expect(card).toHaveCount(1); // 같은 전표를 고치면 카드는 하나만
-  expect(calls[1].data.draft.items[0].qty).toBe(2);
-  expect(calls[1].data.draft.items[0].unit_price).toBe(-1); // 말로 정한 단가가 아니었으므로
-  expect(calls[1].data.history.length).toBeGreaterThanOrEqual(2);
-  drafts = await dump(page, 'aiDrafts');
-  expect(drafts.length).toBe(1);
-  expect(drafts[0].items[0].qty).toBe(3);
-  expect(drafts[0].said).toContain('→');
+  await page.click('#panel-sales > .ai-banner');
+  const card = page.locator('#ai-body .ai-card');
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText('내가 한 말');
+  await expect(card).toContainText('유니테크에 제이포 2대 매출');
+  await expect(card).toContainText('품목 기준단가');               // 단가를 말하지 않아 기준단가 350,000 을 채움
+  await expect(card).toContainText('770,000');                     // 2 × 350,000 + 부가세
   if (process.env.IERP_SHOT) await page.screenshot({ path: process.env.IERP_SHOT });
 
-  // 매출 화면 알림 띠
-  await page.click('#ai-close');
-  await nav(page, 'sales');
-  await expect(page.locator('#panel-sales > .ai-banner')).toContainText('1건');
-  await page.click('#panel-sales > .ai-banner');
+  // 커넥터가 고치면(클로드에 "3대로, 32만") 화면도 따라 바뀐다
+  await page.evaluate(async ([p, id, pid2]) => updateDoc(p, id, { items: [{ item: 'MR-J4-10B', spec: '100W', qty: 3, unitPrice: 320000, productId: pid2, priceFrom: 'said' }] }), [await coPath(page, 'aiDrafts'), did, pid]);
+  await expect(card).toContainText('320,000');
+  await expect(card).not.toContainText('품목 기준단가');
 
-  // 확인 → 기존 입력 화면이 채워져 열린다 → 저장하면 정식 전표
-  await page.locator('#ai-body .ai-card [data-act="confirm"]').last().click();
+  await card.locator('[data-act="confirm"]').click();
   await expect(page.locator('#sl-panel-bg')).toBeVisible();
   await expect(page.locator('#sl-panel-title')).toContainText('AI 임시 전표 확인');
   await expect(page.locator('#sl-date')).toHaveValue('2026-12-18');
@@ -1701,7 +1665,7 @@ test('AI 대화 입력: 말 → 임시 전표(장부 밖) → 고치기 → 확�
   await expect(row.locator('.ri-item')).toHaveValue('MR-J4-10B');
   await expect(row.locator('.ri-qty')).toHaveValue('3');
   await expect(row.locator('.ri-price')).toHaveValue('320,000');
-  expect((await dump(page, 'sales')).length).toBe(0); // 아직 저장 전
+  expect((await dump(page, 'sales')).length).toBe(0);              // 아직 저장 전
   await page.click('#sl-save-btn');
   await expect(page.locator('#sl-panel-bg')).toBeHidden();
 
@@ -1711,52 +1675,44 @@ test('AI 대화 입력: 말 → 임시 전표(장부 밖) → 고치기 → 확�
   expect(sales[0].qty).toBe(3);
   expect(sales[0].unitPrice).toBe(320000);
   expect(sales[0].productId).toBe(pid);
-  expect(sales[0].costOfGoods).toBeDefined(); // FIFO 를 평소처럼 거쳤다
+  expect(sales[0].costOfGoods).toBeDefined();                      // FIFO 를 평소처럼 거쳤다
   await expect.poll(async () => (await dump(page, 'aiDrafts')).length).toBe(0);
-  expect(await page.evaluate(() => StockModule.computeStock().find((s) => s.name === 'MR-J4-10B').current)).toBe(7);
+  expect(await stockOf(page, 'MR-J4-10B')).toBe(7);
   await expect(page.locator('#panel-sales > .ai-banner')).toHaveCount(0);
-  await expect(page.locator('#ai-fab-badge')).toBeHidden();
+  await expect(page.locator('#ai-fab')).toBeHidden();
 });
 
-test('AI 대화 입력: 매입 임시 전표 · 등록 안 된 거래처/품목 표시 · 새 거래는 따로 · 버리기 · 창을 닫아도 남는다', async ({ page }) => {
+test('AI 임시 전표: 매입은 최근 거래 단가 · 등록 안 된 거래처/품목 표시 · 버리기 · 지워진 id 는 버린다', async ({ page }) => {
   await boot(page);
   await addCustomer(page, '오성전기');
   await addProduct(page, { name: '케이블', spec: '3m', price: 15000, init: 0 });
   await addPurchase(page, { vendor: '오성전기', date: '2026-12-01', item: '케이블', qty: 5, price: 11000 });
   const cid = await idOf(page, 'customers', '오성전기');
   const pid = await idOf(page, 'products', '케이블');
-  await mockAi(page, (data, n) => n === 1
-    ? { action: 'draft', target: 'new', reply: '오성전기 매입 임시 전표입니다.', draft: { kind: 'purchase', date: today(), partner_id: cid, partner_name: '오성전기', memo: '', items: [{ product_id: pid, name: '케이블', spec: '3m', qty: 10, unit_price: -1, is_return: false }] } }
-    : { action: 'draft', target: 'new', reply: '목록에 없는 거래처와 품목입니다. 새로 등록이 필요합니다.', draft: { kind: 'purchase', date: today(), partner_id: 'no-such-id', partner_name: '처음상사', memo: '', items: [{ product_id: 'bogus', name: '새부품', spec: '', qty: 4, unit_price: 5000, is_return: false }] } });
+  await seedDraft(page, { kind: 'purchase', date: today(), partnerId: cid, partnerName: '오성전기', items: [{ item: '케이블', spec: '3m', qty: 10, unitPrice: -1, productId: pid, priceFrom: 'auto' }] });
+  await seedDraft(page, { kind: 'purchase', date: today(), partnerId: 'gone-id', partnerName: '처음상사', items: [{ item: '새부품', spec: '', qty: 4, unitPrice: 5000, productId: 'gone', priceFrom: 'said' }, { item: '값모름', spec: '', qty: 1, unitPrice: -1, productId: '', priceFrom: 'auto' }] });
+  await expect(page.locator('#ai-fab-badge')).toHaveText('2');
+  await nav(page, 'purchase');
+  await expect(page.locator('#panel-purchase > .ai-banner')).toContainText('2건');
+  await nav(page, 'sales');
+  await expect(page.locator('#panel-sales > .ai-banner')).toHaveCount(0); // 매입 전표는 매출 화면에 알리지 않는다
 
   await page.click('#ai-fab');
-  await aiSay(page, '오성에서 케이블 10개 매입');
   const cards = page.locator('#ai-body .ai-card');
-  await expect(cards.first()).toContainText('최근 거래 단가'); // 이 공급처에서 마지막으로 산 값
-  await expect(cards.first()).toContainText('11,000');
-  await aiSay(page, '처음상사에서 새부품 4개 5천 원에 매입');
   await expect(cards).toHaveCount(2);
-  await expect(cards.nth(1)).toContainText('등록 안 된 거래처');
-  await expect(cards.nth(1)).toContainText('새 품목');
-  let drafts = await dump(page, 'aiDrafts');
-  expect(drafts.length).toBe(2);                     // 새 거래는 앞 전표를 덮어쓰지 않는다
-  expect(drafts.find((d) => d.partnerName === '처음상사').partnerId).toBe(''); // 없는 id 는 믿지 않는다
+  const osung = cards.filter({ hasText: '오성전기' });
+  await expect(osung).toContainText('최근 거래 단가');             // 이 공급처에서 마지막으로 산 값(기준단가 15,000 이 아님)
+  await expect(osung).toContainText('11,000');
+  const first = cards.filter({ hasText: '처음상사' });
+  await expect(first).toContainText('등록 안 된 거래처');
+  await expect(first).toContainText('새 품목');
+  await expect(first).toContainText('단가 없음');
   expect((await dump(page, 'purchases')).length).toBe(1);
 
-  // 대화가 새로 시작돼도(회사 전환·다시 접속) 임시 전표는 남아 "확인을 기다리는" 목록에 나온다
-  await page.click('#ai-close');
-  await page.evaluate(() => restartAllListeners());
-  await expect(page.locator('#ai-fab-badge')).toHaveText('2');
-  await page.click('#ai-fab');
-  const pend = page.locator('#ai-pending .ai-card');
-  await expect(pend).toHaveCount(2);
+  await first.locator('[data-act="discard"]').click();
+  await expect(cards).toHaveCount(1);
 
-  // 버리기
-  await pend.filter({ hasText: '처음상사' }).locator('[data-act="discard"]').click();
-  await expect(pend).toHaveCount(1);
-
-  // 매입 확인·저장
-  await pend.locator('[data-act="confirm"]').click();
+  await cards.locator('[data-act="confirm"]').click();
   await expect(page.locator('#pu-panel-title')).toContainText('AI 임시 전표 확인');
   await expect(page.locator('#pu-vendor-name')).toHaveValue('오성전기');
   await expect(page.locator('#pu-items-container .sl-item-row .ri-qty').first()).toHaveValue('10');
@@ -1768,52 +1724,43 @@ test('AI 대화 입력: 매입 임시 전표 · 등록 안 된 거래처/품목 
   await expect.poll(async () => (await dump(page, 'aiDrafts')).length).toBe(0);
 });
 
-test('AI 대화 입력: 되묻기는 전표를 만들지 않고, 서버 오류는 안내문으로, 확인 화면을 그냥 닫으면 임시 전표가 남는다', async ({ page }) => {
+test('AI 임시 전표: 확인 화면을 저장하지 않고 닫으면 남아 있고, 그 뒤 손으로 넣은 전표는 임시 전표를 지우지 않는다. 반품은 반품으로 열린다', async ({ page }) => {
   await boot(page);
   await addCustomer(page, '유니테크');
+  await addProduct(page, { name: '부품A', spec: '', price: 1000, init: 5 });
   const cid = await idOf(page, 'customers', '유니테크');
-  await mockAi(page, (data, n) => {
-    if (n === 1) return { action: 'ask', target: 'new', reply: '매출인가요, 매입인가요?', draft: null };
-    if (n === 2) return { __error: '오늘 AI 사용 한도(200번)를 다 썼습니다. 내일 다시 쓸 수 있습니다.', status: 429 };
-    if (n === 3) return { __error: 'INTERNAL', status: 500 };
-    return { action: 'draft', target: 'new', reply: '만들었습니다.', draft: { kind: 'sale', date: today(), partner_id: cid, partner_name: '유니테크', memo: '', items: [{ product_id: '', name: '출장비', spec: '', qty: 1, unit_price: 100000, is_return: true }] } };
-  });
+  await seedDraft(page, { kind: 'sale', date: today(), partnerId: cid, partnerName: '유니테크', items: [{ item: '출장비', spec: '', qty: -1, unitPrice: 100000, productId: '', priceFrom: 'said' }] });
   await page.click('#ai-fab');
-  await aiSay(page, '유니테크 서보 2대');
-  await expect(page.locator('#ai-body .ai-assistant').last()).toHaveText('매출인가요, 매입인가요?');
-  expect((await dump(page, 'aiDrafts')).length).toBe(0);
-  await aiSay(page, '매출');
-  await expect(page.locator('#ai-body .ai-assistant').last()).toContainText('사용 한도');
-  await aiSay(page, '매출');
-  await expect(page.locator('#ai-body .ai-assistant').last()).toContainText('응답하지 않습니다');
-  await expect(page.locator('#ai-send')).toBeEnabled();
-  await page.fill('#ai-text', '반품 한 건');
-  await page.press('#ai-text', 'Enter'); // Enter 로 보내기
-  const card = page.locator('#ai-body .ai-card');
-  await expect(card).toContainText('-1'); // 반품은 음수 수량
-  await card.locator('[data-act="confirm"]').click();
+  await expect(page.locator('#ai-body .ai-card')).toContainText('-1');
+  await page.locator('#ai-body .ai-card [data-act="confirm"]').click();
   await expect(page.locator('#sl-items-container .sl-item-row .ri-return').first()).toBeChecked();
-  await page.evaluate(() => document.querySelector('#sl-panel-bg .side-panel-close, #sl-cancel-btn')?.click());
-  await page.keyboard.press('Escape');
-  expect((await dump(page, 'aiDrafts')).length).toBe(1); // 저장하지 않았으므로 남아 있다
+  await page.click('#sl-cancel-btn');
+  await expect(page.locator('#sl-panel-bg')).toBeHidden();
+  expect((await dump(page, 'aiDrafts')).length).toBe(1);
   expect((await dump(page, 'sales')).length).toBe(0);
+  // 평소처럼 새 매출을 넣는다 — 앞서 열어 본 임시 전표가 지워지면 안 된다
+  await addSale(page, { buyer: '유니테크', date: today(), item: '부품A', qty: 1, price: 1000 });
+  expect((await dump(page, 'sales')).length).toBe(1);
+  await page.waitForTimeout(300);
+  expect((await dump(page, 'aiDrafts')).length).toBe(1);
+  await expect(page.locator('#ai-fab-badge')).toHaveText('1');
 });
 
-test('AI 대화 입력: 로그인 화면에는 단추가 없고, 로그아웃하면 대화·임시 전표가 화면에서 지워진다. 휴대폰에서는 전체 화면', async ({ page }) => {
+test('AI 임시 전표: 로그인 화면·로그아웃 뒤에는 안 보이고, 휴대폰에서는 전체 화면으로 열린다', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto(BASE);
   await expect(page.locator('#ls-login')).toBeVisible();
   await expect(page.locator('#ai-fab')).toBeHidden();
   await boot(page);
-  await mockAi(page, () => ({ action: 'chat', target: 'new', reply: '지금은 매출·매입 입력만 도울 수 있습니다.', draft: null }));
+  await seedDraft(page, { kind: 'sale', date: today(), partnerId: '', partnerName: '<img src=x onerror=window.__xss=1>', said: '<b>굵게</b>', items: [{ item: '<i>x</i>', spec: '', qty: 1, unitPrice: 10, productId: '', priceFrom: 'said' }] });
   await page.click('#ai-fab');
   const box = await page.locator('#ai-panel').boundingBox();
   expect(box.width).toBeGreaterThanOrEqual(388);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
-  await aiSay(page, '안녕');
-  await expect(page.locator('#ai-body .ai-assistant').last()).toContainText('매출·매입 입력만');
+  await expect(page.locator('#ai-body .ai-card')).toContainText('<b>굵게</b>'); // 글자 그대로 보인다(실행되지 않는다)
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined();
   await page.click('#ai-close');
   await page.evaluate(async () => { await doLogout(); clearAllModuleData(); LayoutShell.showLoginScreen(); });
   await expect(page.locator('#ai-fab')).toBeHidden();
-  expect(await page.evaluate(() => document.getElementById('ai-body').textContent.includes('안녕'))).toBe(false);
+  expect(await page.evaluate(() => document.querySelectorAll('.ai-card, .ai-banner').length)).toBe(0);
 });
