@@ -53,6 +53,7 @@ const ProductsModule = (() => {
             <div class="fg"><label>품목명 *</label><input id="pr-name" placeholder="부품명/모델명"></div>
             <div class="fg"><label>규격/사양</label><input id="pr-spec"></div>
             <div class="fg"><label>제조사</label><input id="pr-maker"></div>
+            <div class="fg"><label>부르는 이름 <span style="font-weight:400;color:var(--text2)">(클로드에 말할 때)</span></label><input id="pr-alias" placeholder="예) 제이포 백와트, 사백와트 리퍼"></div>
             <div class="form-section">단가 · 재고</div>
             <div class="fg"><label>기준단가</label><input id="pr-price" type="text" inputmode="numeric" value="0"></div>
             <div class="fg"><label>단위</label><input id="pr-unit" placeholder="EA/SET/BOX"></div>
@@ -141,6 +142,7 @@ const ProductsModule = (() => {
     document.getElementById('pr-name').value = row?.name || '';
     document.getElementById('pr-spec').value = row?.spec || '';
     document.getElementById('pr-maker').value = row?.maker || '';
+    document.getElementById('pr-alias').value = row?.alias || '';
     document.getElementById('pr-price').value = (row?.price ?? 0).toLocaleString();
     document.getElementById('pr-unit').value = row?.unit || '';
     document.getElementById('pr-initstock').value = row?.initStock ?? 0;
@@ -165,6 +167,7 @@ const ProductsModule = (() => {
       name,
       spec: document.getElementById('pr-spec').value,
       maker: document.getElementById('pr-maker').value,
+      alias: document.getElementById('pr-alias').value.trim(), // 형명을 소리로 말하기 어려울 때 — 클로드 커넥터의 품목 찾기가 함께 본다
       price: rawNum(document.getElementById('pr-price').value),
       unit: document.getElementById('pr-unit').value,
       initStock: rawNum(document.getElementById('pr-initstock').value),

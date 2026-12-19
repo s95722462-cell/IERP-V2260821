@@ -147,7 +147,7 @@ const SettingsModule = (() => {
     const listEl = document.getElementById('st-company-list');
     listEl.innerHTML = companies.map((c, i) => `
       <div class="st-co-row">
-        <span>${escapeHtml(c.company || '회사' + (i + 1))}${i === activeCoIdx ? ' <span class="badge badge-blue">사용 중</span>' : ''}</span>
+        <span>${escapeHtml(c.company || '회사' + (i + 1))}${c.alias ? ` <span class="st-co-alias" style="color:var(--text2);font-size:12px">부르는 이름: ${escapeHtml(c.alias)}</span>` : ''}${i === activeCoIdx ? ' <span class="badge badge-blue">사용 중</span>' : ''}</span>
         <span class="st-co-actions">
           <button data-act="edit" data-idx="${i}">${editingCoIdx === i ? '닫기' : '수정'}</button>
           ${i !== activeCoIdx ? `<button data-act="switch" data-idx="${i}">전환</button>` : ''}
@@ -178,6 +178,7 @@ const SettingsModule = (() => {
     return `
       <div class="st-co-edit-form form-grid" style="margin:8px 0 16px">
         ${f('company', '회사명', 'stc-company')}
+        <div class="fg"><label>부르는 이름 <span style="font-weight:400;color:var(--text2)">(클로드에 말할 때 · 쉼표로 여러 개)</span></label><input id="stc-alias" value="${escapeHtml(c.alias || '')}" placeholder="예) 겐, 개인"></div>
         ${f('bizno', '사업자번호', 'stc-bizno')}
         ${f('ceo', '대표자', 'stc-ceo')}
         ${f('biztype', '업태', 'stc-biztype')}
@@ -199,6 +200,7 @@ const SettingsModule = (() => {
     const get = (id) => document.getElementById(id).value.trim();
     Object.assign(companies[idx], {
       company: get('stc-company') || companies[idx].company,
+      alias: get('stc-alias'), // 클로드 커넥터가 회사를 고를 때 쓴다 (functions/tools.js pickCompany)
       bizno: get('stc-bizno'), ceo: get('stc-ceo'), biztype: get('stc-biztype'), bizitem: get('stc-bizitem'),
       addr: get('stc-addr'), tel: get('stc-tel'), fax: get('stc-fax'), email: get('stc-email'),
       bank: get('stc-bank'), account: get('stc-account'), accountname: get('stc-accountname'),

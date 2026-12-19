@@ -153,6 +153,31 @@ test('회사 고르기와 계정 사이의 벽: 내 회사들만, 말한 회사�
     assert.equal(pickCompany(who, '겐시스템 구미').id, 'b');
     assert.equal(pickCompany(who, '구미').id, 'b');
 
+    // 부르는 이름: 사용자가 정한 말이 먼저 — 다른 회사의 정식 이름과 같아도 그쪽이 아니라 이쪽
+    const gen = { companies: [{ id: 'g1', name: '겐시스템', alias: ['겐', '개인'] }, { id: 'g2', name: '(주)겐시스템', alias: ['겐시스템'] }, { id: 'g3', name: '에스케이원', alias: [] }] };
+    assert.equal(pickCompany(gen, '겐').id, 'g1');
+    assert.equal(pickCompany(gen, '겐으로').id, 'g1');
+    assert.equal(pickCompany(gen, '개인').id, 'g1');
+    assert.equal(pickCompany(gen, '겐시스템').id, 'g2');
+    assert.equal(pickCompany(gen, '겐시스템으로').id, 'g2');
+    assert.equal(pickCompany(gen, '(주)겐시스템').id, 'g2');
+    assert.equal(pickCompany(gen, '주식회사 겐시스템').id, 'g2');
+    assert.equal(pickCompany(gen, 'g1').id, 'g1');
+    assert.equal(pickCompany(gen, '에스케이원에').id, 'g3');
+    assert.equal(pickCompany(gen, '에스케이').id, 'g3');
+    assert.throws(() => pickCompany(gen, '시스템'), /여럿입니다/);       // 애매하면 되묻는다
+    assert.throws(() => pickCompany(gen, '레이'), /이 계정에 없습니다/);
+    assert.throws(() => pickCompany({ companies: [{ id: 'a', name: 'A', alias: ['본점'] }, { id: 'b', name: 'B', alias: ['본점'] }] }, '본점'), /여럿입니다/);
+    s.store._state.users[s.A].companies = [{ id: 'coA1', company: '겐시스템', alias: '겐, 개인' }, { id: 'coA2', company: '둘째회사', alias: '겐시스템' }];
+    assert.deepEqual((await call(s, tA, 'list_companies')).data.companies, [{ id: 'coA1', name: '겐시스템', alias: ['겐', '개인'] }, { id: 'coA2', name: '둘째회사', alias: ['겐시스템'] }]);
+    assert.equal((await call(s, tA, 'find_customers', { company: '겐', query: '유니' })).data.company, '겐시스템');
+    assert.equal((await call(s, tA, 'find_customers', { company: '겐시스템', query: '유니' })).data.company, '둘째회사');
+    s.store._state.users[s.A].companies = [{ id: 'coA1', company: '겐시스템' }, { id: 'coA2', company: '둘째회사' }];
+    // 품목의 부르는 이름으로도 찾는다
+    s.store._state.products[s.A + '/coA1'].p1.alias = '제이포 백와트';
+    const byAlias = await call(s, tA, 'find_products', { company: '겐시스템', query: '제이포 백와트' });
+    assert.deepEqual(byAlias.data.products, [{ id: 'p1', name: 'MR-J4-10B', spec: '100W', alias: '제이포 백와트' }]);
+
     // iERP 계정이 아닌 로그인은 받지 않는다
     assert.equal((await connect(s, 'tok:someone@gmail.com')).status, 401);
     assert.equal((await connect(s, 'garbage')).status, 401);

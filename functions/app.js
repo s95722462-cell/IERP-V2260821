@@ -23,6 +23,8 @@ const CODE_TTL = 5 * 60 * 1000;
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const SCOPE = 'drafts';
 
+/** "겐, 개인" → ['겐', '개인'] */
+const aliasList = (v) => String(v || '').split(/[,，、\/]/).map((x) => x.trim()).filter(Boolean).slice(0, 10);
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const rand = (n = 32) => crypto.randomBytes(n).toString('base64url');
 
@@ -188,7 +190,7 @@ function createApp({ store, verifyIdToken, now = Date.now, firebaseConfig = {} }
     if (!t || t.kind !== 'access' || t.exp < now()) return null;
     // 회사 목록은 호출할 때마다 계정에서 새로 읽는다 — 회사를 만들거나 지우면 바로 따라간다
     const doc = await store.getUser(t.safeId);
-    let companies = ((doc && doc.companies) || []).map((c) => ({ id: c.id, name: c.company || '(이름 없음)' }));
+    let companies = ((doc && doc.companies) || []).map((c) => ({ id: c.id, name: c.company || '(이름 없음)', alias: aliasList(c.alias) }));
     if (t.companyId) companies = companies.filter((c) => c.id === t.companyId); // 옛 연결은 그때 고른 회사 하나만
     if (!companies.length) return null;
     return { safeId: t.safeId, companies };

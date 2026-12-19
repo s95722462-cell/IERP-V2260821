@@ -1804,3 +1804,28 @@ test('AI 임시 전표: 회사가 여럿이면 다른 회사에 들어간 것은
   await expect(page.locator('#ai-other')).toContainText('1건');
   await expect(page.locator('#ai-other')).not.toContainText('두번째회사');
 });
+
+test('부르는 이름: 회사와 품목에 붙여 저장한다 (클로드 커넥터가 읽는 값)', async ({ page }) => {
+  await boot(page);
+  await nav(page, 'settings');
+  await page.locator('#st-company-list button[data-act="edit"]').first().click();
+  await page.fill('#stc-alias', '겐, 개인');
+  await page.click('#st-company-list button[data-act="save-co"]');
+  expect(await page.evaluate(() => getAuthState().companies[0].alias)).toBe('겐, 개인');
+  await expect(page.locator('#st-company-list .st-co-alias')).toHaveText('부르는 이름: 겐, 개인');
+  const saved = await page.evaluate(() => window.__mockFb.dump('users')[0].companies[0].alias);
+  expect(saved).toBe('겐, 개인');
+
+  await addProduct(page, { name: 'HG-KR43', spec: '리퍼', price: 200000, init: 3 });
+  await nav(page, 'products');
+  await page.locator('#pr-list-card button[data-act="edit"]').first().click();
+  await expect(page.locator('#pr-alias')).toHaveValue('');
+  await page.fill('#pr-alias', '사백와트 리퍼');
+  await page.click('#pr-save-btn');
+  await expect.poll(async () => (await dump(page, 'products'))[0].alias).toBe('사백와트 리퍼');
+  const p = (await dump(page, 'products'))[0];
+  expect(p.name).toBe('HG-KR43');           // 다른 값은 그대로
+  expect(p.price).toBe(200000);
+  await page.locator('#pr-list-card button[data-act="edit"]').first().click();
+  await expect(page.locator('#pr-alias')).toHaveValue('사백와트 리퍼');
+});

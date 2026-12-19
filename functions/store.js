@@ -40,7 +40,7 @@ function firestoreStore(db, FieldValue) {
     async getUser(safeId) { return one(db.collection('users').doc(safeId)); },
     async getEmailIndex(emailLower) { return one(db.collection('emailIndex').doc(emailLower)); },
     async listCustomers(a, b) { return rows(await co(a, b, 'customers').select('name').get()); },
-    async listProducts(a, b) { return rows(await co(a, b, 'products').select('name', 'spec').get()); },
+    async listProducts(a, b) { return rows(await co(a, b, 'products').select('name', 'spec', 'alias').get()); },
     async listDrafts(a, b) { return rows(await co(a, b, 'aiDrafts').orderBy('createdAt', 'desc').get()); },
     async getDraft(a, b, id) { const d = await one(co(a, b, 'aiDrafts').doc(id)); return d ? { id, ...d } : null; },
     async addDraft(a, b, d) { const ref = await co(a, b, 'aiDrafts').add({ ...d, createdAt: FieldValue.serverTimestamp() }); return ref.id; },

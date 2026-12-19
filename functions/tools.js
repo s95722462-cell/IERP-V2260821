@@ -13,6 +13,7 @@ const MAX_DRAFTS = 100;
 const MAX_ITEMS = 50;
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[\s\-_/.,()·]/g, '');
+const normText = norm;
 const str = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
 
@@ -35,7 +36,7 @@ const ITEM_SCHEMA = {
   required: ['name', 'qty']
 };
 
-const COMPANY = { type: 'string', description: '어느 회사(내 사업장)의 일인지 — list_companies 가 준 id 또는 회사 이름. 계정에 회사가 하나뿐이면 넣지 않아도 된다. 회사가 여럿인데 사용자가 말하지 않았으면 짐작하지 말고 사용자에게 물어본다.' };
+const COMPANY = { type: 'string', description: '어느 회사(내 사업장)의 일인지 — list_companies 가 준 id, 또는 사용자가 말한 회사 이름·부르는 이름 그대로(바꾸거나 풀어 쓰지 않는다). 계정에 회사가 하나뿐이면 넣지 않아도 된다. 회사가 여럿인데 사용자가 말하지 않았으면 짐작하지 말고 사용자에게 물어본다.' };
 
 const DRAFT_PROPS = {
   company: COMPANY,
@@ -52,7 +53,7 @@ const TOOLS = [
   {
     name: 'list_companies',
     title: '내 회사 목록',
-    description: '이 iERP 계정에 있는 회사(내 사업장)의 id 와 이름을 보여 준다. 회사가 여럿일 때 어느 회사에 전표를 넣을지 정하는 데 쓴다.',
+    description: '이 iERP 계정에 있는 회사(내 사업장)의 id·이름·부르는 이름(alias)을 보여 준다. 회사가 여럿일 때 어느 회사에 전표를 넣을지 정하는 데 쓴다. 부르는 이름은 사용자가 그 회사를 가리킬 때 쓰기로 정한 말이며, 다른 회사의 정식 이름과 같아 보여도 부르는 이름이 먼저다.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true, openWorldHint: false }
   },
@@ -66,7 +67,7 @@ const TOOLS = [
   {
     name: 'find_products',
     title: '품목 찾기',
-    description: 'iERP 에 등록된 품목을 품목명·규격으로 찾는다. id·이름·규격만 돌려준다(단가·재고는 없음). 임시 전표를 만들기 전에 품목 id 를 찾을 때 쓴다.',
+    description: 'iERP 에 등록된 품목을 품목명·규격·부르는 이름으로 찾는다. id·이름·규격(있으면 부르는 이름)만 돌려준다(단가·재고는 없음). 임시 전표를 만들기 전에 품목 id 를 찾을 때 쓴다.',
     inputSchema: { type: 'object', properties: { company: COMPANY, query: { type: 'string', description: '품목명이나 규격의 일부. 띄어 쓰면 모두 들어 있는 것만. 예: "MR-J4 10B"' } }, required: ['query'] },
     annotations: { readOnlyHint: true, openWorldHint: false }
   },
@@ -103,7 +104,7 @@ const TOOLS = [
 const INSTRUCTIONS = [
   'iERP(매출·매입 관리)의 「AI 임시 전표」를 만드는 커넥터입니다.',
   '사용자가 거래를 말하면: find_customers 와 find_products 로 id 를 찾고 → create_draft 로 임시 전표를 만듭니다.',
-  '계정에 회사(내 사업장)가 여럿이면 사용자가 말한 회사 이름을 company 에 넣습니다. 사용자가 회사를 말하지 않았으면 짐작하지 말고 어느 회사인지 물어봅니다. 거래처·품목 목록과 임시 전표는 회사마다 따로입니다.',
+  '계정에 회사(내 사업장)가 여럿이면 사용자가 말한 회사 이름(또는 부르는 이름)을 고치지 말고 그대로 company 에 넣습니다. 어느 회사로 들어갔는지는 결과의 company 로 사용자에게 알려 줍니다. 사용자가 회사를 말하지 않았으면 짐작하지 말고 어느 회사인지 물어봅니다. 거래처·품목 목록과 임시 전표는 회사마다 따로입니다.',
   '후보가 여럿이라 하나로 정할 수 없으면 만들기 전에 사용자에게 물어봅니다. 목록에 없는 거래처·품목은 id 를 비워 두고 말한 이름 그대로 넣습니다.',
   '사용자가 말하지 않은 단가·수량·날짜는 지어내지 않습니다. 단가를 말하지 않았으면 unit_price 를 넣지 않습니다. "부가세 포함"이라고 하면 1.1 로 나눈 값을 넣습니다.',
   '만든 뒤에는 임시 전표이며 iERP 에서 확인·저장해야 정식 전표가 된다고 알려 줍니다. 이 커넥터로는 장부·단가·재고를 볼 수 없습니다.'
@@ -154,15 +155,22 @@ function buildDraft(a, customers, products, now) {
 function pickCompany(who, v) {
   const list = who.companies || [];
   const names = list.map((c) => c.name).join(', ');
+  // "주식회사 겐시스템", "㈜겐시스템", "(주)겐시스템" 은 같은 이름으로 본다 (음성 인식은 흔히 '주식회사'로 적는다)
+  const norm = (x) => normText(String(x || '').replace(/주식회사|㈜/g, '주'));
   const q = str(v, 80);
   if (!q) {
     if (list.length === 1) return list[0];
     throw new ToolError(`어느 회사의 일인지 정해지지 않았습니다. 짐작하지 말고 사용자에게 물어본 뒤 company 에 넣어 주세요. 이 계정의 회사: ${names}`);
   }
-  const n = norm(q);
+  // "겐으로", "겐시스템에" 처럼 조사가 붙어 와도 맞춘다
+  const forms = [norm(q), norm(q.replace(/(으로|에서|에게|로|에|의|은|는|이|가)$/, ''))].filter((x, i, a) => x && a.indexOf(x) === i);
+  const n = forms[0];
+  const aliases = (c) => (c.alias || []).map(norm).filter(Boolean);
   let hit = list.filter((c) => c.id === q);
-  if (!hit.length) hit = list.filter((c) => norm(c.name) === n);
-  if (!hit.length && n) hit = list.filter((c) => norm(c.name) && (norm(c.name).includes(n) || n.includes(norm(c.name))));
+  // 부르는 이름이 먼저다 — 사용자가 일부러 정한 말이라, 다른 회사의 정식 이름과 같아도 이쪽을 따른다
+  if (!hit.length) hit = list.filter((c) => aliases(c).some((x) => forms.includes(x)));
+  if (!hit.length) hit = list.filter((c) => forms.includes(norm(c.name)));
+  if (!hit.length && n) hit = list.filter((c) => [norm(c.name), ...aliases(c).filter((x) => x.length >= 2)].some((x) => x && (x.includes(n) || n.includes(x))));
   if (hit.length === 1) return hit[0];
   throw new ToolError(hit.length
     ? `"${q}" 에 맞는 회사가 여럿입니다(${hit.map((c) => c.name).join(', ')}). 사용자에게 어느 회사인지 물어봐 주세요.`
@@ -190,7 +198,7 @@ function viewDraft(d, co) {
 async function callTool(store, who, name, args, now) {
   const a = args && typeof args === 'object' ? args : {};
   const { safeId } = who;
-  if (name === 'list_companies') return { count: who.companies.length, companies: who.companies.map((c) => ({ id: c.id, name: c.name })) };
+  if (name === 'list_companies') return { count: who.companies.length, companies: who.companies.map((c) => ({ id: c.id, name: c.name, ...(c.alias && c.alias.length ? { alias: c.alias } : {}) })) };
   if (name === 'list_drafts' && !str(a.company, 80)) {
     // 회사를 정하지 않으면 모든 회사의 확인 대기 전표를 보여 준다
     const all = [];
@@ -206,8 +214,8 @@ async function callTool(store, who, name, args, now) {
       return { company: co.name, total: r.total, shown: r.rows.length, customers: r.rows.map((c) => ({ id: c.id, name: c.name })) };
     }
     case 'find_products': {
-      const r = search(await store.listProducts(safeId, companyId), a.query, (p) => (p.name || '') + ' ' + (p.spec || ''));
-      return { company: co.name, total: r.total, shown: r.rows.length, products: r.rows.map((p) => ({ id: p.id, name: p.name, spec: p.spec || '' })) };
+      const r = search(await store.listProducts(safeId, companyId), a.query, (p) => (p.name || '') + ' ' + (p.spec || '') + ' ' + (p.alias || ''));
+      return { company: co.name, total: r.total, shown: r.rows.length, products: r.rows.map((p) => ({ id: p.id, name: p.name, spec: p.spec || '', ...(p.alias ? { alias: p.alias } : {}) })) };
     }
     case 'list_drafts': {
       const ds = await store.listDrafts(safeId, companyId);
