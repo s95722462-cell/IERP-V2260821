@@ -81,6 +81,17 @@ test('기능: 찾기는 이름만, 임시 전표 만들기·고치기·버리기
     assert.equal(after[0].items[0].qty, 3);
     assert.equal(after[0].said, '유니테크에 제이포 2대 → 3대로 바꾸고 32만');
 
+    // 견적서: kind quote — 반품 표시는 무시(견적에 반품은 없다), 참고사항(memo)은 길게 받는다
+    const qt = await call(s, t, 'create_draft', { kind: 'quote', partner_id: 'c1', partner_name: '유니테크', memo: '납기 2주, 유효기간 한 달', said: '유니테크에 견적, 제이포 두 대',
+      items: [{ product_id: 'p1', name: 'MR-J4-10B', qty: 2, is_return: true }, { name: '설치비', qty: 1, unit_price: 300000 }] });
+    assert.equal(qt.isError, false, qt.text);
+    assert.equal(qt.data.kind, 'quote');
+    const savedQt = s.store._state.drafts[s.A + '/coA1'][qt.data.draft_id];
+    assert.equal(savedQt.kind, 'quote');
+    assert.deepEqual(savedQt.items.map((x) => [x.item, x.qty, x.unitPrice, x.priceFrom]), [['MR-J4-10B', 2, -1, 'auto'], ['설치비', 1, 300000, 'said']]);
+    assert.equal(savedQt.memo, '납기 2주, 유효기간 한 달');
+    assert.equal(JSON.stringify(qt.data).includes('350000'), false);   // 등록된 기준단가는 클로드에게 나가지 않는다
+    assert.equal((await call(s, t, 'discard_draft', { draft_id: qt.data.draft_id })).isError, false);
     const pu = await call(s, t, 'create_draft', { kind: 'purchase', partner_name: '처음상사', items: [{ name: '케이블', qty: 10, is_return: true }] });
     assert.equal(pu.data.partner_registered, false);
     assert.match(pu.data.date, /^\d{4}-\d{2}-\d{2}$/);
@@ -89,7 +100,7 @@ test('기능: 찾기는 이름만, 임시 전표 만들기·고치기·버리기
     assert.deepEqual((await call(s, t, 'discard_draft', { draft_id: pu.data.draft_id })).data, { company: '겐시스템', discarded: pu.data.draft_id });
     assert.equal((await call(s, t, 'discard_draft', { draft_id: pu.data.draft_id })).isError, true);
 
-    for (const bad of [{ kind: 'quote', partner_name: 'x', items: [{ name: 'a', qty: 1 }] }, { kind: 'sale', partner_name: '', items: [{ name: 'a', qty: 1 }] },
+    for (const bad of [{ kind: 'order', partner_name: 'x', items: [{ name: 'a', qty: 1 }] }, { kind: 'sale', partner_name: '', items: [{ name: 'a', qty: 1 }] },
       { kind: 'sale', partner_name: 'x', items: [] }, { kind: 'sale', partner_name: 'x', items: [{ name: 'a', qty: 0 }] }, { kind: 'sale', partner_name: 'x', date: '12월 18일', items: [{ name: 'a', qty: 1 }] }]) {
       assert.equal((await call(s, t, 'create_draft', bad)).isError, true, JSON.stringify(bad));
     }

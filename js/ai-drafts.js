@@ -11,12 +11,13 @@
 // 임시 전표가 하나도 없으면 이 화면의 단추·띠는 보이지 않는다(커넥터를 안 쓰는 회사는 달라지는 것이 없다).
 //
 // 데이터 경로: users/{safeId}/companies/{companyId}/aiDrafts/{id}
-//   { kind:'sale'|'purchase', date, partnerId, partnerName, memo, said, source,
+//   { kind:'sale'|'purchase'|'quote'(견적서 — 확인하면 quote.js 입력 화면), date, partnerId, partnerName, memo, said, source,
 //     items:[{ item, spec, qty(매출 반품은 음수), unitPrice(-1 = 말하지 않음), productId, priceFrom:'said'|'auto' }] }
 // ══════════════════════════════════════════════════════════════
 
 const AiDrafts = (function () {
-  const KIND_LABEL = { sale: '매출', purchase: '매입' };
+  const KIND_LABEL = { sale: '매출', purchase: '매입', quote: '견적' };
+  const kindOf = (d) => (d.kind === 'purchase' ? 'purchase' : d.kind === 'quote' ? 'quote' : 'sale');
   const PRICE_NOTE = { recent: '최근 거래 단가', base: '품목 기준단가', none: '단가 없음 — 확인 때 넣어 주세요' };
 
   let drafts = [];
@@ -76,22 +77,22 @@ const AiDrafts = (function () {
 
   /** 저장된 임시 전표를 화면·입력 폼에 쓸 모양으로 맞춘다. 지워진 거래처·품목의 id 는 버린다. */
   function resolve(d) {
-    const kind = d.kind === 'purchase' ? 'purchase' : 'sale';
+    const kind = kindOf(d);
     const partner = CustomersModule.getCache().find((c) => c.id === d.partnerId) || null;
     const products = ProductsModule.getCache();
-    const recent = recentPrices(kind, partner && partner.id);
+    const recent = recentPrices(kind === 'purchase' ? 'purchase' : 'sale', partner && partner.id); // 견적 단가는 매출과 같은 순서로 채운다
     const items = (Array.isArray(d.items) ? d.items : []).map((it) => {
       const p = products.find((x) => x.id === it.productId) || null;
       const item = p ? p.name : String(it.item || '');
       const spec = p ? (p.spec || '') : String(it.spec || '');
       let qty = rawNum(it.qty) || 1;
-      if (kind === 'purchase') qty = Math.abs(qty);
+      if (kind !== 'sale') qty = Math.abs(qty);
       let unitPrice = rawNum(it.unitPrice);
       let priceFrom = 'said';
       if (it.priceFrom !== 'said' || !(unitPrice >= 0)) {
         const r = recent.get(item + '|' + spec);
         if (r !== undefined) { unitPrice = r; priceFrom = 'recent'; }
-        else if (kind === 'sale' && p && rawNum(p.price) > 0) { unitPrice = rawNum(p.price); priceFrom = 'base'; }
+        else if (kind !== 'purchase' && p && rawNum(p.price) > 0) { unitPrice = rawNum(p.price); priceFrom = 'base'; }
         else { unitPrice = 0; priceFrom = 'none'; }
       }
       return { item, spec, qty, unitPrice, productId: p ? p.id : '', priceFrom };
@@ -112,8 +113,8 @@ const AiDrafts = (function () {
     if (!raw) return;
     const d = resolve(raw);
     toggle(false);
-    LayoutShell.navigate(d.kind === 'purchase' ? 'purchase' : 'sales');
-    (d.kind === 'purchase' ? PurchaseModule : SalesModule).startFromDraft(d);
+    LayoutShell.navigate({ sale: 'sales', purchase: 'purchase', quote: 'quote' }[d.kind]);
+    ({ sale: SalesModule, purchase: PurchaseModule, quote: QuoteModule })[d.kind].startFromDraft(d);
   }
 
   async function discard(id) {
@@ -168,7 +169,7 @@ const AiDrafts = (function () {
       ? `<div class="ai-other" id="ai-other">다른 회사에도 확인을 기다리는 임시 전표가 있습니다: ${elsewhere.map((o) => `<b>${escapeHtml(o.name)}</b> ${o.count}건`).join(', ')}<br><span class="ai-dim">회사를 바꾸면 그 회사의 임시 전표가 보입니다.</span></div>`
       : '';
     b.innerHTML = (n
-      ? `<div class="ai-note ai-lead">클로드에서 만든 임시 전표입니다. 「확인」을 누르면 입력 화면이 열리고, 거기서 저장해야 정식 전표가 됩니다. 그 전에는 재고·합계에 들어가지 않습니다.</div>` + drafts.map(cardHtml).join('')
+      ? `<div class="ai-note ai-lead">클로드에서 만든 임시 전표·견적입니다. 「확인」을 누르면 입력 화면이 열리고, 거기서 저장해야 정식 전표(견적서)가 됩니다. 그 전에는 재고·합계에 들어가지 않습니다.</div>` + drafts.map(cardHtml).join('')
       : (nOther ? `<div class="ai-note ai-lead">지금 보고 있는 회사에는 확인을 기다리는 임시 전표가 없습니다.</div>` : '')) + otherNote;
     b.querySelectorAll('.ai-card').forEach((card) => {
       const id = card.getAttribute('data-draft');
@@ -180,11 +181,11 @@ const AiDrafts = (function () {
 
   /** 매출·매입 화면 맨 위에 "확인을 기다리는 임시 전표"를 알린다 (목록 표에는 섞지 않는다). */
   function renderBanners() {
-    [['sales', 'sale'], ['purchase', 'purchase']].forEach(([panel, kind]) => {
+    [['sales', 'sale'], ['purchase', 'purchase'], ['quote', 'quote']].forEach(([panel, kind]) => {
       const host = document.getElementById('panel-' + panel);
       if (!host) return;
       let el = host.querySelector(':scope > .ai-banner');
-      const n = unsubscribe ? drafts.filter((d) => (d.kind === 'purchase' ? 'purchase' : 'sale') === kind).length : 0;
+      const n = unsubscribe ? drafts.filter((d) => kindOf(d) === kind).length : 0;
       if (!n) { if (el) el.remove(); return; }
       if (!el) {
         el = document.createElement('button');
@@ -193,7 +194,9 @@ const AiDrafts = (function () {
         el.addEventListener('click', () => toggle(true));
         host.insertBefore(el, host.firstChild);
       }
-      el.textContent = `AI 임시 ${KIND_LABEL[kind]} 전표 ${n}건이 확인을 기다립니다 — 눌러서 보기 (확인 전에는 아래 목록·재고·합계에 들어가지 않습니다)`;
+      el.textContent = kind === 'quote'
+        ? `AI 임시 견적 ${n}건이 확인을 기다립니다 — 눌러서 보기 (확인·저장해야 견적서가 됩니다)`
+        : `AI 임시 ${KIND_LABEL[kind]} 전표 ${n}건이 확인을 기다립니다 — 눌러서 보기 (확인 전에는 아래 목록·재고·합계에 들어가지 않습니다)`;
     });
   }
 

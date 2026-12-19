@@ -132,8 +132,10 @@ const SalesModule = (() => {
     // AI 임시 전표를 확인하던 중이면, 정식 저장에 성공한 뒤 그 임시 전표를 지운다
     bindSaveButton(document.getElementById('sl-save-btn'), save, () => {
       const draftId = pendingDraftId;
+      const quoteId = pendingQuoteId;
       closePanel();
       if (draftId && typeof AiDrafts !== "undefined") AiDrafts.draftConfirmed(draftId);
+      if (quoteId && typeof QuoteModule !== "undefined") QuoteModule.markOrdered(quoteId); // 견적서에 「수주」 표시
     });
     document.getElementById('sl-cancel-btn').addEventListener('click', closePanel);
     document.getElementById('sl-add-row-btn').addEventListener('click', () => addRow());
@@ -482,6 +484,7 @@ const SalesModule = (() => {
 
   function resetForm() {
     pendingDraftId = null;
+    pendingQuoteId = null;
     document.getElementById('sl-date').value = todayStr();
     CustomersModule.setSearchableSelectValue('sl-buyer-name', 'sl-buyer', '');
     document.getElementById('sl-invno').value = '';
@@ -512,6 +515,24 @@ const SalesModule = (() => {
     recalcTotal();
     openPanel();
     document.getElementById(d.partnerId ? 'sl-date' : 'sl-buyer-name').focus();
+  }
+
+  /** 견적서(quote.js)의 「매출로 넘기기」 — 견적 내용으로 새 매출 입력 화면을 연다.
+   * 날짜는 오늘, 전표번호·재고·원가는 저장할 때 기존 매출 저장이 그대로 한다. */
+  let pendingQuoteId = null;
+  function startFromQuote(q) {
+    resetForm();
+    CustomersModule.setSearchableSelectValue('sl-buyer-name', 'sl-buyer', q.buyerId || '');
+    if (!q.buyerId) document.getElementById('sl-buyer-name').value = q.buyer || '';
+    document.getElementById('sl-memo').value = q.docNo ? '견적 ' + q.docNo : '';
+    document.getElementById('sl-items-container').innerHTML = '';
+    (q.items || []).forEach((it) => addRow(it));
+    document.getElementById('sl-panel-title').textContent = '견적 → 매출 (' + (q.docNo || '') + ')';
+    pendingQuoteId = q.id;
+    document.querySelectorAll('#sl-items-container .sl-item-row').forEach((r) => recalcRow(r));
+    recalcTotal();
+    openPanel();
+    document.getElementById('sl-date').focus();
   }
 
   /** 품목 화면에서 새 품목 저장 직후 "매출 등록"을 고르면 호출 — 새 전표 창을 열고
@@ -991,7 +1012,7 @@ const SalesModule = (() => {
     updateListeners.forEach((cb) => cb(cache));
   }
 
-  return { init, startListening, getCache, onUpdate, refreshBuyerOptions, refreshItemDatalist, showDetailPanel, clearData, startNewWithItem, startFromDraft };
+  return { init, startListening, getCache, onUpdate, refreshBuyerOptions, refreshItemDatalist, showDetailPanel, clearData, startNewWithItem, startFromDraft, startFromQuote };
 })();
 
 window.SalesModule = SalesModule;

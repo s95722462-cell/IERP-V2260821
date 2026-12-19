@@ -40,12 +40,12 @@ const COMPANY = { type: 'string', description: '어느 회사(내 사업장)의 
 
 const DRAFT_PROPS = {
   company: COMPANY,
-  kind: { type: 'string', enum: ['sale', 'purchase'], description: 'sale = 매출(판 것), purchase = 매입(산 것).' },
+  kind: { type: 'string', enum: ['sale', 'purchase', 'quote'], description: 'sale = 매출(판 것), purchase = 매입(산 것), quote = 견적서(아직 팔지 않았고 값을 제시하는 것 — "견적", "견적서"라고 말하면 이것).' },
   date: { type: 'string', description: '거래 날짜 YYYY-MM-DD. 사용자가 말하지 않았으면 넣지 않는다(오늘로 들어감).' },
   partner_id: { type: 'string', description: 'find_customers 로 찾은 거래처 id. 목록에 없으면 빈 문자열.' },
   partner_name: { type: 'string', description: '거래처 이름. 목록에서 찾았으면 그 이름 그대로.' },
   items: { type: 'array', minItems: 1, maxItems: MAX_ITEMS, items: ITEM_SCHEMA },
-  memo: { type: 'string', description: '비고. 없으면 넣지 않는다.' },
+  memo: { type: 'string', description: '비고. 없으면 넣지 않는다. 견적서에서는 사용자가 말한 납기·유효기간·지불조건·참고사항을 여기에 적는다(견적서의 참고사항 칸에 들어간다).' },
   said: { type: 'string', description: '사용자가 한 말을 그대로(확인 화면에 전표와 나란히 보여 준다).' }
 };
 
@@ -74,37 +74,38 @@ const TOOLS = [
   {
     name: 'list_drafts',
     title: '임시 전표 목록',
-    description: 'iERP 에서 사람의 확인을 기다리는 AI 임시 전표를 보여 준다. company 를 넣지 않으면 모든 회사의 것을 보여 준다. 정식 전표(장부)는 여기에 없다.',
+    description: 'iERP 에서 사람의 확인을 기다리는 AI 임시 전표·임시 견적을 보여 준다. company 를 넣지 않으면 모든 회사의 것을 보여 준다. 정식 전표(장부)는 여기에 없다.',
     inputSchema: { type: 'object', properties: { company: COMPANY } },
     annotations: { readOnlyHint: true, openWorldHint: false }
   },
   {
     name: 'create_draft',
     title: '임시 전표 만들기',
-    description: '매출 또는 매입의 AI 임시 전표를 하나 만든다. 장부·재고에는 들어가지 않으며, 사용자가 iERP 에서 「확인」을 눌러 저장해야 정식 전표가 된다.',
+    description: '매출·매입의 AI 임시 전표, 또는 견적서의 임시 견적을 하나 만든다. 장부·재고에는 들어가지 않으며, 사용자가 iERP 에서 「확인」을 눌러 저장해야 정식 전표(견적서)가 된다. 견적서의 인쇄·PDF 는 iERP 화면에서 한다.',
     inputSchema: { type: 'object', properties: DRAFT_PROPS, required: ['kind', 'partner_name', 'items'] },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
   },
   {
     name: 'update_draft',
     title: '임시 전표 고치기',
-    description: '아직 확인하지 않은 AI 임시 전표를 고친다. 고친 뒤의 전표 전체를 다시 보낸다(보낸 내용으로 바뀐다). 정식 전표는 고칠 수 없다.',
+    description: '아직 확인하지 않은 AI 임시 전표·임시 견적을 고친다. 고친 뒤의 전표 전체를 다시 보낸다(보낸 내용으로 바뀐다). 정식 전표는 고칠 수 없다.',
     inputSchema: { type: 'object', properties: { draft_id: { type: 'string', description: 'create_draft 나 list_drafts 가 준 id.' }, ...DRAFT_PROPS }, required: ['draft_id', 'kind', 'partner_name', 'items'] },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
   },
   {
     name: 'discard_draft',
     title: '임시 전표 버리기',
-    description: '아직 확인하지 않은 AI 임시 전표를 버린다. 장부에는 영향이 없다. 정식 전표는 지울 수 없다.',
+    description: '아직 확인하지 않은 AI 임시 전표·임시 견적을 버린다. 장부에는 영향이 없다. 정식 전표는 지울 수 없다.',
     inputSchema: { type: 'object', properties: { company: COMPANY, draft_id: { type: 'string' } }, required: ['draft_id'] },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
   }
 ];
 
 const INSTRUCTIONS = [
-  'iERP(매출·매입 관리)의 「AI 임시 전표」를 만드는 커넥터입니다.',
+  'iERP(매출·매입 관리)의 「AI 임시 전표」와 견적서의 임시 견적을 만드는 커넥터입니다.',
   '사용자가 거래를 말하면: find_customers 와 find_products 로 id 를 찾고 → create_draft 로 임시 전표를 만듭니다.',
   '계정에 회사(내 사업장)가 여럿이면 사용자가 말한 회사 이름(또는 부르는 이름)을 고치지 말고 그대로 company 에 넣습니다. 어느 회사로 들어갔는지는 결과의 company 로 사용자에게 알려 줍니다. 사용자가 회사를 말하지 않았으면 짐작하지 말고 어느 회사인지 물어봅니다. 거래처·품목 목록과 임시 전표는 회사마다 따로입니다.',
+  '사용자가 "견적", "견적서"를 말하면 kind 를 quote 로 합니다(매출이 아닙니다). 납기·유효기간·지불조건을 말했으면 memo 에 적습니다. 견적서는 iERP 의 견적서 메뉴에서 확인·저장한 뒤 인쇄·PDF 로 내보낸다고 알려 줍니다.',
   '후보가 여럿이라 하나로 정할 수 없으면 만들기 전에 사용자에게 물어봅니다. 목록에 없는 거래처·품목은 id 를 비워 두고 말한 이름 그대로 넣습니다.',
   '사용자가 말하지 않은 단가·수량·날짜는 지어내지 않습니다. 단가를 말하지 않았으면 unit_price 를 넣지 않습니다. "부가세 포함"이라고 하면 1.1 로 나눈 값을 넣습니다.',
   '만든 뒤에는 임시 전표이며 iERP 에서 확인·저장해야 정식 전표가 된다고 알려 줍니다. 이 커넥터로는 장부·단가·재고를 볼 수 없습니다.'
@@ -122,8 +123,8 @@ function search(rows, query, pick) {
 
 /** 클로드가 준 전표 내용을 저장 형식으로 맞춘다 (js/ai-drafts.js 가 읽는 형식). */
 function buildDraft(a, customers, products, now) {
-  const kind = a.kind === 'purchase' ? 'purchase' : a.kind === 'sale' ? 'sale' : null;
-  if (!kind) throw new ToolError('kind 는 sale(매출) 또는 purchase(매입) 이어야 합니다.');
+  const kind = ['sale', 'purchase', 'quote'].includes(a.kind) ? a.kind : null;
+  if (!kind) throw new ToolError('kind 는 sale(매출), purchase(매입), quote(견적서) 가운데 하나여야 합니다.');
   let date = str(a.date, 10);
   if (!date) date = todayKst(now);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) throw new ToolError('날짜는 YYYY-MM-DD 로 넣어 주세요.');
@@ -148,7 +149,7 @@ function buildDraft(a, customers, products, now) {
       priceFrom: said ? 'said' : 'auto'
     };
   });
-  return { kind, date, partnerId: partner ? partner.id : '', partnerName, items, memo: str(a.memo, 200), said: str(a.said, 600), source: 'claude' };
+  return { kind, date, partnerId: partner ? partner.id : '', partnerName, items, memo: str(a.memo, kind === 'quote' ? 500 : 200), said: str(a.said, 600), source: 'claude' };
 }
 
 /** 어느 회사인지 정한다. 하나뿐이면 그것, 여럿이면 id·이름으로 딱 하나가 맞아야 한다. */

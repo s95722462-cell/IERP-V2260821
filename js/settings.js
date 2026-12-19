@@ -168,6 +168,7 @@ const SettingsModule = (() => {
 
     const saveBtn = listEl.querySelector('[data-act="save-co"]');
     if (saveBtn) saveBtn.addEventListener('click', () => saveCompanyEdit(parseInt(saveBtn.getAttribute('data-idx'), 10)));
+    if (editingCoIdx !== null) bindStamp(companies[editingCoIdx]);
   }
 
   /** 회사 상세 정보(거래명세서 공급자란에 그대로 쓰이는 값들) 수정 폼. */
@@ -193,7 +194,79 @@ const SettingsModule = (() => {
         ${f('terms', '결제조건', 'stc-terms')}
         <div class="fg" style="grid-column:1/-1"><label>거래명세서 하단 문구</label><input id="stc-footer" value="${escapeHtml(c.footer || '')}"></div>
       </div>
-      <button class="ls-btn-primary" data-act="save-co" data-idx="${idx}" style="width:auto;margin-bottom:16px">회사 정보 저장</button>`;
+      <button class="ls-btn-primary" data-act="save-co" data-idx="${idx}" style="width:auto;margin-bottom:16px">회사 정보 저장</button>
+      <div class="st-stamp" style="margin:0 0 16px">
+        <div style="font-weight:600;margin-bottom:6px">도장 그림 <span style="font-weight:400;color:var(--text2)">(견적서에 찍힘 · 이 계정 안에만 저장됩니다)</span></div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <img id="stc-stamp-img" alt="도장" style="display:none;height:56px;border:1px solid var(--border);border-radius:8px;background:#fff;padding:4px">
+          <span id="stc-stamp-none" style="color:var(--text2);font-size:12.5px">올린 도장이 없습니다</span>
+          <input type="file" id="stc-stamp-file" accept="image/png,image/jpeg,image/webp" hidden>
+          <button type="button" id="stc-stamp-pick" style="width:auto">도장 그림 올리기</button>
+          <button type="button" id="stc-stamp-del" style="width:auto;display:none">도장 지우기</button>
+        </div>
+      </div>`;
+  }
+
+  // ── 도장 그림 ─────────────────────────────────────────────
+  // 도장은 코드(공개 저장소)에 넣지 않고 회사별 자료(meta/stamp)에 둔다. 견적서(quote.js)가 읽어 찍는다.
+  const stampPath = (coId) => `users/${currentUser.safeId}/companies/${coId}/meta`;
+
+  function showStamp(url) {
+    const img = document.getElementById('stc-stamp-img');
+    if (!img) return;
+    img.style.display = url ? '' : 'none';
+    if (url) img.src = url; else img.removeAttribute('src');
+    document.getElementById('stc-stamp-none').style.display = url ? 'none' : '';
+    document.getElementById('stc-stamp-del').style.display = url ? '' : 'none';
+  }
+
+  /** 고른 그림을 긴 쪽 320px 로 줄여 PNG(투명 유지)로 만든다. */
+  function shrinkImage(file) {
+    return new Promise((ok, fail) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 320 / Math.max(img.width, img.height));
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(img.width * k));
+        cv.height = Math.max(1, Math.round(img.height * k));
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        URL.revokeObjectURL(url);
+        ok(cv.toDataURL('image/png'));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('그림 파일을 읽지 못했습니다')); };
+      img.src = url;
+    });
+  }
+
+  async function bindStamp(c) {
+    const pick = document.getElementById('stc-stamp-pick');
+    if (!pick || !c || !c.id) return;
+    const file = document.getElementById('stc-stamp-file');
+    const afterChange = () => { if (c.id === curCompanyId() && typeof QuoteModule !== 'undefined') QuoteModule.reloadStamp(); };
+    pick.addEventListener('click', () => file.click());
+    file.addEventListener('change', async () => {
+      const f = file.files && file.files[0];
+      file.value = '';
+      if (!f) return;
+      try {
+        const dataUrl = await shrinkImage(f);
+        if (dataUrl.length > 700000) { alert('그림이 너무 큽니다. 도장 부분만 잘라서 올려 주세요.'); return; }
+        await setDoc(stampPath(c.id), 'stamp', { dataUrl, updatedAt: new Date().toISOString() });
+        showStamp(dataUrl);
+        afterChange();
+        if (window.showToast) showToast('도장 그림을 저장했습니다');
+      } catch (e) { alert('도장 그림을 저장하지 못했습니다: ' + e.message); }
+    });
+    document.getElementById('stc-stamp-del').addEventListener('click', async () => {
+      if (!confirm('이 회사의 도장 그림을 지울까요?')) return;
+      try { await deleteDoc(stampPath(c.id), 'stamp'); showStamp(''); afterChange(); }
+      catch (e) { alert('도장 그림을 지우지 못했습니다: ' + e.message); }
+    });
+    try {
+      const d = await getDocOnce(stampPath(c.id), 'stamp');
+      if (editingCoIdx !== null && companies[editingCoIdx] === c) showStamp(d && d.dataUrl ? d.dataUrl : '');
+    } catch (e) { console.error('[도장 읽기 실패]', e); }
   }
 
   async function saveCompanyEdit(idx) {

@@ -140,6 +140,8 @@ details[open].card > summary.card-title::before { transform: rotate(90deg); }
   background: var(--surface); color: var(--text); font-size: var(--fs-md); font-family: inherit;
   transition: border-color .12s, box-shadow .12s;
 }
+.fg textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+.fg textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
 .fg input:focus, .fg select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
 .fg input[readonly] { background: var(--surface2) !important; color: var(--text2); }
 /* 입력 폼 묶음 제목 (기본 정보 / 연락처 …) */
@@ -384,6 +386,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   .side-panel > .btn-row { margin: 16px -16px -16px !important; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); bottom: -16px; flex-wrap: nowrap; }
   .side-panel > .btn-row button { flex: 1; height: 46px; font-size: 15px; }
   .fg input, .fg select { height: 44px; font-size: 16px; } /* iOS: 16px 미만이면 입력 시 화면이 확대됨 */
+  .fg textarea { font-size: 16px; }
   .side-panel .form-grid { grid-template-columns: 1fr !important; }
 
   /* 전표 품목 = 줄마다 작은 카드 (표 그대로면 품목명·규격이 2~3글자로 잘림) */
@@ -562,6 +565,7 @@ body.ai-open .ai-fab { display: none; }
 .ai-card-top { display: flex; justify-content: space-between; align-items: center; }
 .ai-tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: #D97706; color: #fff; }
 .ai-tag-purchase { background: #0F766E; }
+.ai-tag-quote { background: #4F46E5; }
 .ai-said { font-size: 12.5px; border-left: 3px solid #D97706; padding-left: 8px; }
 .ai-partner { font-weight: 700; }
 .ai-warn { font-size: 11px; font-weight: 600; color: #B42318; border: 1px solid #F3B5AE; border-radius: 8px; padding: 0 6px; white-space: nowrap; }

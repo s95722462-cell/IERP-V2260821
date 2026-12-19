@@ -1829,3 +1829,180 @@ test('부르는 이름: 회사와 품목에 붙여 저장한다 (클로드 커�
   await page.locator('#pr-list-card button[data-act="edit"]').first().click();
   await expect(page.locator('#pr-alias')).toHaveValue('사백와트 리퍼');
 });
+
+// ── 견적서 ─────────────────────────────────────────────────────
+// 견적은 장부 밖이다: 저장해도 매출·재고가 그대로이고, 「매출로 넘기기」로 연 매출을 저장해야 장부에 들어간다.
+async function addQuote(page, { buyer, item, qty, price, notes }) {
+  await nav(page, 'quote');
+  await page.click('#qt-add-btn');
+  await page.fill('#qt-buyer-name', buyer);
+  await fillTxRow(page, 'qt', 0, { item, qty, price });
+  if (notes) await page.fill('#qt-notes', notes);
+  await page.click('#qt-save-btn');
+  await expect(page.locator('#qt-panel-bg')).toBeHidden();
+}
+
+test('견적서: 만들면 장부 밖에 남고, 견적서 양식이 그려지며, 매출로 넘겨 저장해야 매출·재고가 바뀐다', async ({ page }) => {
+  await boot(page);
+  await addCustomer(page, '유니테크');
+  await addProduct(page, { name: 'HG-KR43', spec: '리퍼', price: 200000, init: 5 });
+  await page.evaluate(() => { window.print = () => { window.__printed = (window.__printed || 0) + 1; }; });
+
+  await nav(page, 'quote');
+  await page.click('#qt-add-btn');
+  await page.fill('#qt-buyer-name', '유니테크');
+  await fillTxRow(page, 'qt', 0, { item: 'HG-KR43', qty: 2 });
+  await expect(page.locator('#qt-items-container .ri-price').first()).toHaveValue('200,000');   // 기준단가가 채워진다
+  await page.click('#qt-add-row-btn');
+  await fillTxRow(page, 'qt', 1, { item: '출장 설치', qty: 1, price: 150000 });
+  await expect(page.locator('#qt-doc-totals')).toHaveText('공급가액 550,000 + 부가세(10%) 55,000 = 합계 605,000');
+  await page.fill('#qt-due', '발주 후 2주');
+  await page.fill('#qt-pay', '납품 후 익월 말');
+  await page.fill('#qt-notes', '운임 별도');
+  await page.click('#qt-save-btn');
+  await expect(page.locator('#qt-panel-bg')).toBeHidden();
+
+  const q = (await dump(page, 'quotes'))[0];
+  expect(q.docNo).toBe('Q' + today().replace(/-/g, '') + '-01');
+  expect([q.subtotal, q.vat, q.total]).toEqual([550000, 55000, 605000]);
+  expect(q.items.map((x) => [x.item, x.spec, x.qty, x.unitPrice, !!x.productId])).toEqual([['HG-KR43', '리퍼', 2, 200000, true], ['출장 설치', '', 1, 150000, false]]);
+  expect((await dump(page, 'sales')).length).toBe(0);            // 장부에는 아무것도 없다
+  expect(await stockOf(page, 'HG-KR43')).toBe(5);
+  await expect(page.locator('#qt-list-card')).toContainText('HG-KR43 리퍼 외 1건');
+
+  // 견적서 양식
+  await page.locator('#qt-list-card button[data-act="print"]').first().click();
+  expect(await page.evaluate(() => window.__printed)).toBe(1);
+  const doc = page.locator('#invoice-print-area .qt-doc');
+  await expect(doc.locator('h1')).toHaveText('견적서');
+  await expect(doc.locator('.qt-kor')).toHaveText('일금 오십오만 원정');
+  await expect(doc.locator('.qt-num')).toHaveText('₩550,000');
+  await expect(doc.locator('.qt-who').first()).toContainText('유니테크');
+  await expect(doc.locator('.qt-sup .qt-who')).toContainText('테스트상사');
+  await expect(doc.locator('tfoot')).toContainText('605,000');
+  await expect(doc.locator('.qt-boxes')).toContainText('발주 후 2주');
+  await expect(doc.locator('.qt-notes')).toHaveText('운임 별도');
+  await expect(doc.locator('.qt-stamp')).toHaveCount(0);          // 도장을 안 올렸으면 안 찍힌다
+  expect(await page.evaluate(() => QuoteModule.korAmount(123456789))).toBe('일억 이천삼백사십오만 육천칠백팔십구');
+
+  // 고치기: 번호는 그대로, 합계는 다시
+  await page.locator('#qt-list-card button[data-act="edit"]').first().click();
+  await expect(page.locator('#qt-docno-badge')).toHaveText(q.docNo);
+  await page.locator('#qt-items-container .ri-qty').first().fill('3');
+  await page.click('#qt-save-btn');
+  await expect(page.locator('#qt-panel-bg')).toBeHidden();
+  const q2 = (await dump(page, 'quotes'))[0];
+  expect([q2.id, q2.docNo, q2.subtotal, q2.total]).toEqual([q.id, q.docNo, 750000, 825000]);
+  expect((await dump(page, 'quotes')).length).toBe(1);
+
+  // 매출로 넘기기 — 입력 화면만 열린다. 저장해야 매출이 된다
+  await page.locator('#qt-list-card .sl-docno-link').first().click();
+  await page.click('#qt-detail-sale');
+  await expect(page.locator('#sl-panel-title')).toHaveText('견적 → 매출 (' + q.docNo + ')');
+  await expect(page.locator('#sl-memo')).toHaveValue('견적 ' + q.docNo);
+  await expect(page.locator('#sl-items-container .sl-item-row')).toHaveCount(2);
+  expect((await dump(page, 'sales')).length).toBe(0);
+  await page.click('#sl-save-btn');
+  await expect(page.locator('#sl-panel-bg')).toBeHidden();
+  const sales = await dump(page, 'sales');
+  expect(sales.length).toBe(2);
+  expect(sales.reduce((s, r) => s + r.total, 0)).toBe(825000);   // 견적서 합계와 1원도 다르지 않다
+  expect(await stockOf(page, 'HG-KR43')).toBe(2);
+  await expect.poll(async () => (await dump(page, 'quotes'))[0].status).toBe('ordered');
+  await nav(page, 'quote');
+  await expect(page.locator('#qt-list-card')).toContainText('수주');
+
+  // 복사: 새 번호, 수주 표시는 따라가지 않는다
+  await page.locator('#qt-list-card .sl-docno-link').first().click();
+  await page.click('#qt-detail-copy');
+  await page.click('#qt-save-btn');
+  await expect(page.locator('#qt-panel-bg')).toBeHidden();
+  const all = await dump(page, 'quotes');
+  expect(all.map((x) => x.docNo).sort()).toEqual([q.docNo, q.docNo.replace(/-01$/, '-02')]);
+  expect(all.find((x) => x.docNo.endsWith('-02')).status).toBe('');
+
+  // 지우기 — 매출은 그대로
+  await page.locator('#qt-list-card button[data-act="del"]').first().click();
+  await expect.poll(async () => (await dump(page, 'quotes')).length).toBe(1);
+  expect((await dump(page, 'sales')).length).toBe(2);
+});
+
+test('견적서: 도장은 설정에서 올린 것만 찍히고, 끄면 안 찍힌다. 거래처 없이·품목 없이는 저장되지 않는다', async ({ page }) => {
+  const dialogs = [];
+  page.on('dialog', (d) => dialogs.push(d.message()));
+  await boot(page);
+  await addCustomer(page, '유니테크');
+  await page.evaluate(() => { window.print = () => {}; });
+  // 꼭 필요한 값
+  await nav(page, 'quote');
+  await page.click('#qt-add-btn');
+  await page.click('#qt-save-btn');
+  await expect(page.locator('#qt-panel-bg')).toBeVisible();
+  expect(dialogs.some((m) => m.includes('견적일, 거래처는 필수'))).toBe(true);
+  await page.fill('#qt-buyer-name', '유니테크');
+  await page.locator('#qt-buyer-name').dispatchEvent('change');
+  await page.click('#qt-save-btn');
+  await expect(page.locator('#qt-panel-bg')).toBeVisible();
+  expect(dialogs.some((m) => m.includes('품목을 최소 1개'))).toBe(true);
+  expect((await dump(page, 'quotes')).length).toBe(0);
+  await page.click('#qt-cancel-btn');
+
+  // 도장 올리기 (1×1 빨간 점 PNG)
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
+  await nav(page, 'settings');
+  await page.locator('#st-company-list button[data-act="edit"]').first().click();
+  await expect(page.locator('#stc-stamp-none')).toBeVisible();
+  await page.setInputFiles('#stc-stamp-file', { name: 'stamp.png', mimeType: 'image/png', buffer: png });
+  await expect(page.locator('#stc-stamp-img')).toBeVisible();
+  const meta = await dump(page, 'meta');
+  expect(meta.length).toBe(1);
+  expect(meta[0].dataUrl.startsWith('data:image/png;base64,')).toBe(true);
+
+  await addQuote(page, { buyer: '유니테크', item: '출장비', qty: 1, price: 100000 });
+  await page.locator('#qt-list-card .sl-docno-link').first().click();
+  await page.click('#qt-detail-print');
+  await expect(page.locator('#invoice-print-area .qt-stamp')).toHaveCount(1);
+  await page.uncheck('#qt-detail-stamp');
+  await page.click('#qt-detail-print');
+  await expect(page.locator('#invoice-print-area .qt-stamp')).toHaveCount(0);
+
+  // 도장 지우기
+  await nav(page, 'settings');
+  await page.click('#stc-stamp-del');
+  await expect(page.locator('#stc-stamp-none')).toBeVisible();
+  expect((await dump(page, 'meta')).length).toBe(0);
+  await nav(page, 'quote');
+  await page.locator('#qt-list-card button[data-act="print"]').first().click();
+  await expect(page.locator('#invoice-print-area .qt-stamp')).toHaveCount(0);
+});
+
+test('견적서: 클로드가 만든 임시 견적은 견적 화면으로 열리고, 저장하면 견적서가 되며 임시 견적은 사라진다(매출은 안 생긴다)', async ({ page }) => {
+  await boot(page);
+  await addCustomer(page, '유니테크');
+  await addProduct(page, { name: 'MR-J4-10B', spec: '100W', price: 350000, init: 4 });
+  const cid = await idOf(page, 'customers', '유니테크');
+  const pid = await idOf(page, 'products', 'MR-J4-10B');
+  await seedDraft(page, { kind: 'quote', date: today(), partnerId: cid, partnerName: '유니테크', memo: '납기 2주', said: '유니테크에 견적, 제이포 두 대',
+    items: [{ item: 'MR-J4-10B', spec: '100W', qty: 2, unitPrice: -1, productId: pid, priceFrom: 'auto' }] });
+  await nav(page, 'quote');
+  await expect(page.locator('#panel-quote > .ai-banner')).toContainText('AI 임시 견적 1건');
+  await nav(page, 'sales');
+  await expect(page.locator('#panel-sales > .ai-banner')).toHaveCount(0);      // 매출 쪽에는 알리지 않는다
+  await page.click('#ai-fab');
+  const card = page.locator('#ai-body .ai-card');
+  await expect(card.locator('.ai-tag')).toHaveText('AI 임시 · 견적');
+  await expect(card).toContainText('350,000');                               // 말하지 않은 단가는 화면이 기준단가로 채운다
+  await card.locator('[data-act="confirm"]').click();
+  await expect(page.locator('#qt-panel-title')).toHaveText('AI 임시 견적 확인');
+  await expect(page.locator('#qt-notes')).toHaveValue('납기 2주');
+  await expect(page.locator('#qt-doc-totals')).toHaveText('공급가액 700,000 + 부가세(10%) 70,000 = 합계 770,000');
+  expect((await dump(page, 'quotes')).length).toBe(0);
+  await page.click('#qt-save-btn');
+  await expect(page.locator('#qt-panel-bg')).toBeHidden();
+  await expect.poll(async () => (await dump(page, 'aiDrafts')).length).toBe(0);
+  const q = (await dump(page, 'quotes'))[0];
+  expect([q.buyer, q.total, q.notes]).toEqual(['유니테크', 770000, '납기 2주']);
+  expect((await dump(page, 'sales')).length).toBe(0);
+  expect(await stockOf(page, 'MR-J4-10B')).toBe(4);
+  await expect(page.locator('#ai-fab')).toBeHidden();
+});

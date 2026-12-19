@@ -418,7 +418,13 @@ const InvoiceModule = (() => {
     area.querySelector('[data-role="inv-close"]').addEventListener('click', closePreview);
   }
 
-  return { generate, exportExcel };
+  /** 다른 문서(견적서)를 같은 인쇄·미리보기·PDF 통로로 내보낸다. fileBase = PDF 파일 이름(확장자 없이). */
+  function presentDoc(html, fileBase) {
+    currentFileBase = safeName(fileBase);
+    present(html);
+  }
+
+  return { generate, exportExcel, presentDoc };
 })();
 
 window.InvoiceModule = InvoiceModule;
