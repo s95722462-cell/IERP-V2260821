@@ -129,7 +129,12 @@ const SalesModule = (() => {
     document.getElementById('sl-panel-bg').addEventListener('click', (e) => {
       if (e.target.id === 'sl-panel-bg') closePanel();
     });
-    bindSaveButton(document.getElementById('sl-save-btn'), save, closePanel);
+    // AI 임시 전표를 확인하던 중이면, 정식 저장에 성공한 뒤 그 임시 전표를 지운다
+    bindSaveButton(document.getElementById('sl-save-btn'), save, () => {
+      const draftId = pendingDraftId;
+      closePanel();
+      if (draftId && typeof AiChat !== "undefined") AiChat.draftConfirmed(draftId);
+    });
     document.getElementById('sl-cancel-btn').addEventListener('click', closePanel);
     document.getElementById('sl-add-row-btn').addEventListener('click', () => addRow());
 
@@ -476,6 +481,7 @@ const SalesModule = (() => {
   }
 
   function resetForm() {
+    pendingDraftId = null;
     document.getElementById('sl-date').value = todayStr();
     CustomersModule.setSearchableSelectValue('sl-buyer-name', 'sl-buyer', '');
     document.getElementById('sl-invno').value = '';
@@ -487,6 +493,25 @@ const SalesModule = (() => {
     document.getElementById('sl-panel-title').textContent = '새 매출 등록';
     document.getElementById('sl-docno-badge').style.display = 'none';
     document.getElementById('sl-save-btn').textContent = '저장';
+  }
+
+  /** AI 임시 전표(ai-chat.js)를 입력 화면에 채워 연다. 여기서 저장해야 정식 전표가 된다 —
+   * 전표번호·FIFO 원가·재고 확인은 평소 저장과 똑같이 거친다. */
+  let pendingDraftId = null;
+  function startFromDraft(d) {
+    resetForm();
+    document.getElementById('sl-date').value = d.date || todayStr();
+    CustomersModule.setSearchableSelectValue('sl-buyer-name', 'sl-buyer', d.partnerId || '');
+    if (!d.partnerId) document.getElementById('sl-buyer-name').value = d.partnerName || ''; // 등록 안 된 거래처 — 이름만 넣어 두고 사람이 고른다
+    document.getElementById('sl-memo').value = d.memo || '';
+    document.getElementById('sl-items-container').innerHTML = '';
+    (d.items || []).forEach((it) => addRow(it));
+    document.getElementById('sl-panel-title').textContent = 'AI 임시 전표 확인 (매출)';
+    pendingDraftId = d.id;
+    document.querySelectorAll('#sl-items-container .sl-item-row').forEach((r) => recalcRow(r));
+    recalcTotal();
+    openPanel();
+    document.getElementById(d.partnerId ? 'sl-date' : 'sl-buyer-name').focus();
   }
 
   /** 품목 화면에서 새 품목 저장 직후 "매출 등록"을 고르면 호출 — 새 전표 창을 열고
@@ -966,7 +991,7 @@ const SalesModule = (() => {
     updateListeners.forEach((cb) => cb(cache));
   }
 
-  return { init, startListening, getCache, onUpdate, refreshBuyerOptions, refreshItemDatalist, showDetailPanel, clearData, startNewWithItem };
+  return { init, startListening, getCache, onUpdate, refreshBuyerOptions, refreshItemDatalist, showDetailPanel, clearData, startNewWithItem, startFromDraft };
 })();
 
 window.SalesModule = SalesModule;

@@ -57,7 +57,7 @@ window.setMenuShown = setMenuShown;
 
 const ALL_MODULES = [
   CustomersModule, ProductsModule, SalesModule, PurchaseModule,
-  StockModule, DailyModule, DashboardModule, SettingsModule, DataImportModule
+  StockModule, DailyModule, DashboardModule, SettingsModule, DataImportModule, AiChat
 ];
 
 function initApp() {

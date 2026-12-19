@@ -186,6 +186,7 @@
   function mkUser(email) {
     return {
       email,
+      async getIdToken() { return 'mock-id-token'; },
       async updatePassword(pw) { accounts.set(email, pw); window.__mockFb.pwChanges++; }
     };
   }
