@@ -21,6 +21,7 @@ async function open(page, { password = 'right' } = {}) {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     if (url.includes('signInWithPassword')) {
       calls.signIn.push(body.email);
+      if (body.password === 'blocked') return route.fulfill({ status: 403, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { code: 403, message: 'Requests from referer https://x/ are blocked.', status: 'PERMISSION_DENIED' } }) });
       if (body.password !== password) return route.fulfill({ status: 400, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { code: 400, message: 'INVALID_LOGIN_CREDENTIALS' } }) });
       const idToken = jwt({ ok: true, email: body.email, sub: 'u1', exp: Math.floor(Date.now() / 1000) + 3600, iat: Math.floor(Date.now() / 1000) });
       return route.fulfill({ headers: cors, contentType: 'application/json', body: JSON.stringify({ idToken, refreshToken: 'r', expiresIn: '3600', localId: 'u1', email: body.email, registered: true }) });
@@ -33,7 +34,7 @@ async function open(page, { password = 'right' } = {}) {
   const verifier = crypto.randomBytes(40).toString('base64url');
   const q = { response_type: 'code', client_id: reg.client_id, redirect_uri: CALLBACK, state: 'state-xyz', code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' };
   const errors = [];
-  page.on('console', (m) => { if (m.type() === 'error' && !/400|favicon/.test(m.text())) errors.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/400|403|favicon/.test(m.text())) errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(s.base + '/authorize?' + new URLSearchParams(q));
   return { calls, reg, verifier, errors, landed: () => landed };
@@ -49,6 +50,11 @@ test('커넥터 로그인: 아이디·비밀번호 → 회사 고르기 → 허�
   await page.click('#b-login');
   await expect(page.locator('#err')).toHaveText('아이디 또는 비밀번호가 맞지 않습니다.');
   await expect(page.locator('#f-allow')).toBeHidden();
+
+  // 접속 제한으로 거절된 것을 '비밀번호가 틀렸다'고 말하면 안 된다 (12-19 실제로 겪은 일)
+  await page.fill('#pw', 'blocked');
+  await page.click('#b-login');
+  await expect(page.locator('#err')).toContainText('로그인 서버에 연결하지 못했습니다');
 
   await page.fill('#pw', 'right');
   await page.click('#b-login');

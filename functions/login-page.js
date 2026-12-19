@@ -76,7 +76,9 @@ ${problem ? '' : `<script nonce="${nonce}" src="https://www.gstatic.com/firebase
       })
       .catch(function (e2) {
         var c = e2 && e2.code;
-        err(c === 'auth/too-many-requests' ? '잠시 뒤에 다시 해 주세요.' : c === 'auth/network-request-failed' ? '네트워크 연결을 확인해 주세요.' : c ? '아이디 또는 비밀번호가 맞지 않습니다.' : e2.message);
+        // 비밀번호가 틀린 것과 그 밖의 오류(접속 제한 등)를 섞어 말하지 않는다
+        var wrong = c === 'auth/wrong-password' || c === 'auth/user-not-found' || c === 'auth/invalid-credential' || c === 'auth/invalid-login-credentials' || c === 'auth/invalid-email' || (c === 'auth/internal-error' && /INVALID_LOGIN_CREDENTIALS/.test(String(e2.message)));
+        err(c === 'auth/too-many-requests' ? '잠시 뒤에 다시 해 주세요.' : c === 'auth/network-request-failed' ? '네트워크 연결을 확인해 주세요.' : wrong ? '아이디 또는 비밀번호가 맞지 않습니다.' : c ? '로그인 서버에 연결하지 못했습니다. 관리자에게 알려 주세요. (' + c + ')' : e2.message);
         $('b-login').disabled = false;
       });
   });
