@@ -1963,6 +1963,55 @@ test('견적서: 만들면 장부 밖에 남고, 견적서 양식이 그려지�
   expect((await dump(page, 'sales')).length).toBe(2);
 });
 
+test('견적서: 담당자 전화·팩스 — 거래처 번호가 먼저 들어가고, 고쳐 쓴 번호가 견적서에 찍힌다', async ({ page }) => {
+  await boot(page);
+  await nav(page, 'customers');
+  await page.click('#cu-add-btn');
+  await page.fill('#cu-name', '비에이치다온');
+  await page.fill('#cu-tel', '054-475-4114');
+  await page.fill('#cu-fax', '054-475-0032');
+  await page.click('#cu-save-btn');
+  await expect(page.locator('#cu-panel-bg')).toBeHidden();
+  await addCustomer(page, '번호없는상사');
+  await page.evaluate(() => { window.print = () => {}; });
+
+  await nav(page, 'quote');
+  await page.click('#qt-add-btn');
+  await page.fill('#qt-buyer-name', '비에이치다온');
+  await page.locator('#qt-buyer-name').dispatchEvent('change');
+  await expect(page.locator('#qt-attn-tel')).toHaveValue('054-475-4114');
+  await expect(page.locator('#qt-attn-fax')).toHaveValue('054-475-0032');
+  // 다른 거래처로 바꾸면 자동으로 넣은 번호는 따라 바뀐다(없으면 비움)
+  await page.fill('#qt-buyer-name', '번호없는상사');
+  await page.locator('#qt-buyer-name').dispatchEvent('change');
+  await expect(page.locator('#qt-attn-tel')).toHaveValue('');
+  await page.fill('#qt-buyer-name', '비에이치다온');
+  await page.locator('#qt-buyer-name').dispatchEvent('change');
+  await page.fill('#qt-attn', '송승목 차장님');
+  await page.fill('#qt-attn-tel', '010-1234-5678');           // 담당자 직통으로 고침
+  // 손으로 고친 번호는 거래처를 다시 골라도 지워지지 않는다
+  await page.locator('#qt-buyer-name').dispatchEvent('change');
+  await expect(page.locator('#qt-attn-tel')).toHaveValue('010-1234-5678');
+  await fillTxRow(page, 'qt', 0, { item: 'QJ61BT11N', qty: 1, price: 165000 });
+  await page.click('#qt-save-btn');
+  await expect(page.locator('#qt-panel-bg')).toBeHidden();
+
+  const q = (await dump(page, 'quotes'))[0];
+  expect([q.attn, q.attnTel, q.attnFax]).toEqual(['송승목 차장님', '010-1234-5678', '054-475-0032']);
+  await page.locator('#qt-list-card button[data-act="print"]').first().click();
+  const kv = page.locator('#invoice-print-area .qt-party').first().locator('.qt-kv');
+  await expect(kv).toContainText('송승목 차장님');
+  await expect(kv).toContainText('010-1234-5678');
+  await expect(kv).toContainText('054-475-0032');
+  await expect(kv).not.toContainText('054-475-4114');
+
+  // 고치기 화면에 그대로 다시 나온다
+  await nav(page, 'quote');
+  await page.locator('#qt-list-card button[data-act="edit"]').first().click();
+  await expect(page.locator('#qt-attn-tel')).toHaveValue('010-1234-5678');
+  await expect(page.locator('#qt-attn-fax')).toHaveValue('054-475-0032');
+});
+
 test('견적서: 도장은 설정에서 올린 것만 찍히고, 끄면 안 찍힌다. 거래처 없이·품목 없이는 저장되지 않는다', async ({ page }) => {
   const dialogs = [];
   page.on('dialog', (d) => dialogs.push(d.message()));

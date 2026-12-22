@@ -13,7 +13,7 @@
 // 거기서 저장해야 매출 전표가 된다(전표번호·FIFO·재고는 기존 매출 저장이 한다).
 //
 // 문서 모양:
-//   { docNo, date, buyerId, buyer, attn, items:[{ item, spec, qty, unit, unitPrice, productId }],
+//   { docNo, date, buyerId, buyer, attn, attnTel, attnFax, items:[{ item, spec, qty, unit, unitPrice, productId }],
 //     subtotal, vat, total, due, place, pay, validUntil, notes, status:''|'ordered', orderedAt }
 // ══════════════════════════════════════════════════════════════
 
@@ -62,6 +62,8 @@ const QuoteModule = (() => {
               <input type="hidden" id="qt-buyer">
             </div>
             <div class="fg"><label>담당자 (Attn)</label><input id="qt-attn" placeholder="받는 분"></div>
+            <div class="fg"><label>담당자 전화</label><input id="qt-attn-tel" placeholder="비우면 거래처 전화번호"></div>
+            <div class="fg"><label>담당자 팩스</label><input id="qt-attn-fax" placeholder="비우면 거래처 팩스번호"></div>
             <div class="fg"><label>유효기간</label><input id="qt-valid" type="date"></div>
           </div>
 
@@ -101,7 +103,9 @@ const QuoteModule = (() => {
 
     el('qt-add-btn').addEventListener('click', () => { resetForm(); applyLastTerms(); openPanel(); el('qt-buyer-name').focus(); });
     CustomersModule.bindSearchableSelect('qt-buyer-name', 'qt-buyer', 'qt-buyer-list');
+    el('qt-buyer-name').addEventListener('change', () => setTimeout(fillBuyerContact, 0));
     EntryUI.bindParty('qt-buyer-name', 'qt-buyer', '거래처', () => {
+      fillBuyerContact();
       const first = Array.from(document.querySelectorAll('#qt-items-container .ri-item')).find((x) => !x.value.trim());
       (first || document.querySelector('#qt-items-container .ri-item'))?.focus();
     });
@@ -309,7 +313,8 @@ const QuoteModule = (() => {
     editingDocNo = null;
     el('qt-date').value = todayStr();
     CustomersModule.setSearchableSelectValue('qt-buyer-name', 'qt-buyer', '');
-    ['qt-attn', 'qt-valid', 'qt-due', 'qt-place', 'qt-pay', 'qt-notes'].forEach((id) => { el(id).value = ''; });
+    ['qt-attn', 'qt-attn-tel', 'qt-attn-fax', 'qt-valid', 'qt-due', 'qt-place', 'qt-pay', 'qt-notes'].forEach((id) => { el(id).value = ''; });
+    el('qt-attn-tel').dataset.auto = ''; el('qt-attn-fax').dataset.auto = '';
     el('qt-items-container').innerHTML = '';
     addRow();
     el('qt-panel-title').textContent = '새 견적서';
@@ -328,11 +333,26 @@ const QuoteModule = (() => {
     el('qt-notes').value = last ? (last.notes || '') : '';
   }
 
+  /** 거래처를 고르면 담당자 전화·팩스 칸에 거래처 번호를 넣어 둔다.
+   *  사람이 직접 쓴 번호는 건드리지 않고, 앞서 자동으로 넣은 번호만 새 거래처 것으로 바꾼다. */
+  function fillBuyerContact() {
+    const id = el('qt-buyer').value;
+    const c = id ? CustomersModule.getCache().find((x) => x.id === id) : null;
+    [['qt-attn-tel', 'tel'], ['qt-attn-fax', 'fax']].forEach(([fid, key]) => {
+      const f = el(fid);
+      if (f.value.trim() && f.value !== f.dataset.auto) return;
+      const v = (c && c[key]) || '';
+      f.value = v; f.dataset.auto = v;
+    });
+  }
+
   function fillForm(q) {
     el('qt-date').value = q.date || todayStr();
     CustomersModule.setSearchableSelectValue('qt-buyer-name', 'qt-buyer', q.buyerId || '');
     if (!q.buyerId) el('qt-buyer-name').value = q.buyer || '';
     el('qt-attn').value = q.attn || '';
+    el('qt-attn-tel').value = q.attnTel || ''; el('qt-attn-tel').dataset.auto = '';
+    el('qt-attn-fax').value = q.attnFax || ''; el('qt-attn-fax').dataset.auto = '';
     el('qt-valid').value = q.validUntil || '';
     el('qt-due').value = q.due || '';
     el('qt-place').value = q.place || '';
@@ -375,6 +395,7 @@ const QuoteModule = (() => {
     el('qt-date').value = d.date || todayStr();
     CustomersModule.setSearchableSelectValue('qt-buyer-name', 'qt-buyer', d.partnerId || '');
     if (!d.partnerId) el('qt-buyer-name').value = d.partnerName || '';
+    fillBuyerContact();
     if (d.memo) el('qt-notes').value = d.memo; // 말로 한 납기·조건 같은 내용은 참고사항에
     el('qt-items-container').innerHTML = '';
     (d.items || []).forEach((it) => addRow({ ...it, qty: Math.abs(rawNum(it.qty)) || 1 }));
@@ -417,7 +438,9 @@ const QuoteModule = (() => {
     const prev = editingId ? cache.find((r) => r.id === editingId) : null;
     const data = {
       docNo, date, buyerId, buyer: buyer.name || '',
-      attn: el('qt-attn').value.trim(), validUntil: el('qt-valid').value,
+      attn: el('qt-attn').value.trim(),
+      attnTel: el('qt-attn-tel').value.trim(), attnFax: el('qt-attn-fax').value.trim(),
+      validUntil: el('qt-valid').value,
       items, ...sumOf(items),
       due: el('qt-due').value.trim(), place: el('qt-place').value.trim(),
       pay: el('qt-pay').value.trim(), notes: el('qt-notes').value.trim(),
@@ -560,7 +583,7 @@ const QuoteModule = (() => {
           <div class="qt-party">
             <h2>수 신</h2>
             <div class="qt-who">${escapeHtml(buyer.name || q.buyer || '')}<small>귀중</small></div>
-            <div class="qt-kv">${kv('Attn', q.attn)}${kv('Tel', buyer.tel)}${kv('Fax', buyer.fax)}</div>
+            <div class="qt-kv">${kv('Attn', q.attn)}${kv('Tel', q.attnTel || buyer.tel)}${kv('Fax', q.attnFax || buyer.fax)}</div>
           </div>
           <div class="qt-party qt-sup">
             <h2>공 급 자</h2>
