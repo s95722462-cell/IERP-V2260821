@@ -74,23 +74,9 @@ const StockModule = (() => {
 
   /** 등록된 품목 목록에 매출/매입 데이터를 매칭해 현재고를 계산합니다. */
   function computeStock() {
-    const products = ProductsModule.getCache();
-    const sales = SalesModule.getCache();
-    const purchases = PurchaseModule.getCache();
-
-    return products.map((p) => {
-      // legacy = 과거 원장 가져오기(재고 연결 안 함, data-import.js) — 재고 계산에서 뺀다
-      const matchIn = (r) => !r.legacy && ((r.productId && r.productId === p.id) || (!r.productId && r.item === p.name && (r.spec || '') === (p.spec || '')));
-      const inQty = purchases.filter(matchIn).reduce((s, r) => s + rawNum(r.qty), 0);
-      const outQty = sales.filter(matchIn).reduce((s, r) => s + rawNum(r.qty), 0);
-      const current = (p.initStock || 0) + inQty - outQty;
-      // 재고금액은 "현재고 × 기준단가"라는 단순 계산 대신, FIFO로 실제
-      // 남아있는 매입 뱃치(+초기재고)의 원가를 그대로 합산한 실제
-      // 평가액을 쓴다 — 매입 단가가 여러 번 바뀌는 품목(환율·업체별
-      // 가격 변동)에서 훨씬 정확하다.
-      const stockValue = FifoEngine.getLots(p.id).reduce((s, lot) => s + lot.remainingQty * lot.unitPrice, 0);
-      return { ...p, inQty, outQty, current, stockValue };
-    });
+    // 계산 자체는 functions/lib/stock-calc.js 한 곳에 있다 — 클로드 커넥터(get_stock)도 같은 함수를 쓴다.
+    // (legacy 줄 제외, productId 또는 품목명+규격으로 맞추기, 재고금액 = FIFO 로 남은 뱃치의 원가 합)
+    return StockCalc.computeStock(ProductsModule.getCache(), PurchaseModule.getCache(), SalesModule.getCache());
   }
 
   function refresh() {

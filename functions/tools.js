@@ -1,15 +1,24 @@
-// tools.js — 클로드에게 내주는 기능 6개 (iERP 커넥터)
+// tools.js — 클로드에게 내주는 기능 (iERP 커넥터)
 //
 // 원칙
-//  · 장부(매출·매입·재고)는 읽지도 쓰지도 않는다. 쓰는 곳은 「AI 임시 전표」(aiDrafts) 뿐이고,
+//  · 장부(매출·매입)는 쓰지 않는다. 쓰는 곳은 「AI 임시 전표」(aiDrafts) 뿐이고,
 //    사람이 iERP 에서 확인·저장해야 정식 전표가 된다.
-//  · 클로드에게 나가는 것은 거래처·품목의 id·이름·규격과 임시 전표 내용뿐이다.
-//    단가·원가·재고·사업자번호·연락처는 내보내지 않는다.
+//  · 재고는 읽기만 한다(get_stock · list_low_stock, 2026-12-22). 계산은 화면 재고현황과 같은
+//    lib/stock-calc.js 를 쓰고, 재고를 바꾸는 기능은 없다 — 재고는 매입·매출 전표로만 바뀐다.
+//  · 클로드에게 나가는 것은 거래처·품목의 id·이름·규격·코드, 재고 수량·안전재고·입출고 날짜,
+//    임시 전표 내용뿐이다. 단가·원가·금액·사업자번호·연락처는 내보내지 않는다
+//    (FIFO 평균 단가는 SHOW_FIFO_UNIT_COST 를 켜야만 나간다 — 기본은 꺼 둠).
 //  · 클로드가 준 id 는 실제 목록에 있을 때만 믿는다.
 //  · 한 계정에 회사가 여럿이면, 어느 회사인지 정해지지 않은 채로는 아무것도 만들지 않는다.
 'use strict';
 
+const StockCalc = require('./lib/stock-calc');
+
 const MAX_DRAFTS = 100;
+const STOCK_LIMIT_DEFAULT = 10;
+const STOCK_LIMIT_MAX = 50;
+// get_stock 결과에 FIFO 평균 단가(원가)를 넣을지. 원가를 클로드에 보내지 않는 것이 기존 원칙이라 꺼 둔다.
+const SHOW_FIFO_UNIT_COST = false;
 const MAX_ITEMS = 50;
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[\s\-_/.,()·]/g, '');
@@ -72,6 +81,27 @@ const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false }
   },
   {
+    name: 'get_stock',
+    title: '재고 조회',
+    description: '읽기 전용 — 재고를 보여 주기만 하고 재고를 고칠 수 없다(재고는 iERP 의 매입·매출 전표로만 바뀐다). 품목 코드·품목명·규격·부르는 이름으로 품목을 찾아, 품목마다 현재 재고 수량(iERP 재고현황 화면과 같은 계산)·안전재고·재고 부족 여부·마지막 입고일·마지막 출고일을 돌려준다. 맞는 품목이 여럿이면 모두 돌려준다(이름이 같아도 규격이 다르면 따로). 사용자가 "OO 재고 몇 개야?"라고 물으면 이것을 쓴다.',
+    inputSchema: { type: 'object', properties: {
+      company: COMPANY,
+      query: { type: 'string', description: '품목 코드·품목명·규격의 일부. 띄어 쓰면 모두 들어 있는 것만. 하이픈·띄어쓰기는 무시한다. 예: "HGKR43", "SERVO MOTOR"' },
+      limit: { type: 'number', description: `돌려줄 품목 수. 기본 ${STOCK_LIMIT_DEFAULT}, 최대 ${STOCK_LIMIT_MAX}.` }
+    }, required: ['query'] },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  },
+  {
+    name: 'list_low_stock',
+    title: '재고 부족 품목',
+    description: '읽기 전용 — 재고가 0 이하이거나 안전재고 이하인 품목을 재고가 적은 순으로 보여 준다(iERP 대시보드의 「재고부족 품목」과 같은 기준). 재고를 고칠 수 없다.',
+    inputSchema: { type: 'object', properties: {
+      company: COMPANY,
+      limit: { type: 'number', description: `돌려줄 품목 수. 기본 20, 최대 ${STOCK_LIMIT_MAX}.` }
+    } },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  },
+  {
     name: 'list_drafts',
     title: '임시 전표 목록',
     description: 'iERP 에서 사람의 확인을 기다리는 AI 임시 전표·임시 견적을 보여 준다. company 를 넣지 않으면 모든 회사의 것을 보여 준다. 정식 전표(장부)는 여기에 없다.',
@@ -108,17 +138,39 @@ const INSTRUCTIONS = [
   '사용자가 "견적", "견적서"를 말하면 kind 를 quote 로 합니다(매출이 아닙니다). 납기·유효기간·지불조건을 말했으면 memo 에 적습니다. 견적서는 iERP 의 견적서 메뉴에서 확인·저장한 뒤 인쇄·PDF 로 내보낸다고 알려 줍니다.',
   '후보가 여럿이라 하나로 정할 수 없으면 만들기 전에 사용자에게 물어봅니다. 목록에 없는 거래처·품목은 id 를 비워 두고 말한 이름 그대로 넣습니다.',
   '사용자가 말하지 않은 단가·수량·날짜는 지어내지 않습니다. 단가를 말하지 않았으면 unit_price 를 넣지 않습니다. "부가세 포함"이라고 하면 1.1 로 나눈 값을 넣습니다.',
-  '만든 뒤에는 임시 전표이며 iERP 에서 확인·저장해야 정식 전표가 된다고 알려 줍니다. 이 커넥터로는 장부·단가·재고를 볼 수 없습니다.'
+  '만든 뒤에는 임시 전표이며 iERP 에서 확인·저장해야 정식 전표가 된다고 알려 줍니다.',
+  '재고를 물으면 get_stock 으로 찾아 수량을 알려 줍니다(재고 부족 목록은 list_low_stock). 이름이 같고 규격이 다른 품목이 여럿 나오면 규격별로 따로 말합니다. 찾는 품목이 없으면 없다고 말하고 짐작한 숫자를 말하지 않습니다. 재고는 볼 수만 있고 고칠 수 없습니다 — 재고를 바꾸려면 매입·매출 임시 전표를 만듭니다.',
+  '이 커넥터로는 장부(매출·매입 내역)와 단가·원가는 볼 수 없습니다.'
 ].join('\n');
 
-function search(rows, query, pick) {
+function search(rows, query, pick, limit = 20) {
   const tokens = String(query || '').split(/\s+/).map(norm).filter(Boolean);
   if (!tokens.length) throw new ToolError('찾을 말을 넣어 주세요.');
   const hit = rows.filter((r) => { const hay = norm(pick(r)); return tokens.every((t) => hay.includes(t)); });
   // 이름이 정확히 같은 것을 앞으로
   const q = tokens.join('');
   hit.sort((a, b) => (norm(pick(b)) === q) - (norm(pick(a)) === q) || pick(a).length - pick(b).length);
-  return { total: hit.length, rows: hit.slice(0, 20) };
+  return { total: hit.length, rows: hit.slice(0, limit) };
+}
+
+const stockLimit = (v, dflt) => { const n = Math.floor(num(v)); return n > 0 ? Math.min(n, STOCK_LIMIT_MAX) : dflt; };
+
+/** 재고 한 줄을 클로드에게 돌려주는 모양. 금액·단가 칸은 넣지 않는다(FIFO 평균 단가만 스위치로). */
+function viewStock(r) {
+  const v = { product_id: r.id, code: r.code || '', name: r.name || '', spec: r.spec || '' };
+  if (r.unit) v.unit = r.unit;
+  v.qty = r.current;
+  if (r.safeStock > 0) v.safety_qty = r.safeStock;
+  v.low_stock = r.low;
+  if (SHOW_FIFO_UNIT_COST && r.fifoUnitCost !== null) v.fifo_unit_cost = Math.round(r.fifoUnitCost);
+  v.last_in = r.lastIn || null;
+  v.last_out = r.lastOut || null;
+  return v;
+}
+
+async function stockRows(store, safeId, companyId) {
+  const src = await store.listStockSources(safeId, companyId);
+  return StockCalc.computeStock(src.products, src.purchases, src.sales);
 }
 
 /** 클로드가 준 전표 내용을 저장 형식으로 맞춘다 (js/ai-drafts.js 가 읽는 형식). */
@@ -217,6 +269,20 @@ async function callTool(store, who, name, args, now) {
     case 'find_products': {
       const r = search(await store.listProducts(safeId, companyId), a.query, (p) => (p.name || '') + ' ' + (p.spec || '') + ' ' + (p.alias || ''));
       return { company: co.name, total: r.total, shown: r.rows.length, products: r.rows.map((p) => ({ id: p.id, name: p.name, spec: p.spec || '', ...(p.alias ? { alias: p.alias } : {}) })) };
+    }
+    case 'get_stock': {
+      const q = str(a.query, 120);
+      const rows = await stockRows(store, safeId, companyId);
+      const r = search(rows, q, (p) => (p.code || '') + ' ' + (p.name || '') + ' ' + (p.spec || '') + ' ' + (p.alias || ''), stockLimit(a.limit, STOCK_LIMIT_DEFAULT));
+      const out = { company: co.name, total: r.total, shown: r.rows.length, items: r.rows.map(viewStock) };
+      if (!r.total) out.message = `"${q}" 에 맞는 품목이 ${co.name} 에 없습니다. 품목 코드·이름·규격을 다시 확인해 주세요. 재고 숫자를 짐작해서 말하지 마세요.`;
+      else if (r.total > r.rows.length) out.message = `맞는 품목이 ${r.total}개라 ${r.rows.length}개만 보여 줍니다. 더 좁혀 찾거나 limit 을 늘려 주세요.`;
+      return out;
+    }
+    case 'list_low_stock': {
+      const low = (await stockRows(store, safeId, companyId)).filter((x) => x.low).sort((x, y) => x.current - y.current || String(x.name).localeCompare(String(y.name)));
+      const lim = stockLimit(a.limit, 20);
+      return { company: co.name, total: low.length, shown: Math.min(lim, low.length), items: low.slice(0, lim).map(viewStock) };
     }
     case 'list_drafts': {
       const ds = await store.listDrafts(safeId, companyId);

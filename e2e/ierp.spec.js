@@ -2150,3 +2150,87 @@ test('견적서: 휴대폰에서는 미리보기로 열리고 화면 폭에 맞�
   await expect(page.locator('#invoice-print-area [data-role="inv-pdf"]')).toBeVisible();
   expect(await page.evaluate(() => window.__printed)).toBeUndefined();
 });
+
+// ─────────────────────────────────────────────────────────────
+// 클로드 커넥터 get_stock 이 재고현황 화면과 같은 숫자를 내는지 — 품목 13개를 화면 표와 하나씩 맞대어 본다.
+// 화면은 진짜 앱 파일(가짜 Firebase), 커넥터는 functions/tools.js 를 그 자료 그대로 넣은 메모리 저장소로 부른다.
+test('재고 조회 커넥터: 재고현황 화면 숫자와 get_stock 결과가 품목 13개 모두 같다', async ({ page }) => {
+  const { memoryStore } = require('../functions/store');
+  const { callTool } = require('../functions/tools');
+  await boot(page);
+  const P = [
+    ['k01', 'SV-043', 'HG-KR43', '신품', 2, 3], ['k02', 'SV-043R', 'HG-KR43', '리퍼', 0, 0], ['k03', 'J4-10', 'MR-J4-10B', '100W', 5, 2],
+    ['k04', 'J4-20', 'MR-J4-20B', '200W', 0, 1], ['k05', 'CB-3', '케이블', '3m', 10, 0], ['k06', 'CB-5', '케이블', '5m', 0, 0],
+    ['k07', 'Q03', 'Q03UDECPU', '', 1, 0], ['k08', 'R4', 'QJ71C24N-R4', '', 0, 1], ['k09', 'KR13', 'HG-KR13', '', 3, 0],
+    ['k10', 'FX5U', 'FX5U-32MT/ES', '', 0, 0], ['k11', 'GT25', 'GT2510-VTBA', '', 2, 2], ['k12', '64AD', 'AJ65SBT-64AD', '', 0, 0],
+    ['k13', 'J5-40G', 'MR-J5-40G-N1', '', 0, 0]
+  ];
+  const pur = [
+    ['b01', 'k01', 'HG-KR43', '신품', 5, '2026-12-01', 3], ['b02', '', 'HG-KR43', '리퍼', 4, '2026-12-05', 4],
+    ['b03', 'k03', 'MR-J4-10B', '100W', 6, '2026-11-20', 6], ['b04', 'k04', 'MR-J4-20B', '200W', 2, '2026-12-03', 0],
+    ['b05', '', '케이블', '5m', 20, '2026-12-08', 20], ['b06', 'k07', 'Q03UDECPU', '', 100, '2024-05-01', 100, true],
+    ['b07', 'k09', 'HG-KR13', '', 7, '2026-10-01', 7], ['b08', 'k11', 'GT2510-VTBA', '', 1, '2026-12-11', 1], ['b09', 'k12', 'AJ65SBT-64AD', '', 3, '2026-09-09', 3]
+  ];
+  const sal = [
+    ['s01', 'k01', 'HG-KR43', '신품', 4, '2026-12-10'], ['s02', 'k01', 'HG-KR43', '신품', -1, '2026-12-15'], ['s03', '', 'HG-KR43', '리퍼', 1, '2026-12-12'],
+    ['s04', 'k04', 'MR-J4-20B', '200W', 2, '2026-12-04'], ['s05', '', '케이블', '3m', 4, '2026-12-02'], ['s06', '', '케이블', '5m', 15, '2026-12-09'],
+    ['s07', 'k07', 'Q03UDECPU', '', 50, '2024-06-01', true], ['s08', 'k10', 'FX5U-32MT/ES', '', 2, '2026-12-18'], ['s09', 'k11', 'GT2510-VTBA', '', 1, '2026-12-19'],
+    ['s10', 'k12', 'AJ65SBT-64AD', '', 3, '2026-12-20'], ['s11', 'k12', 'AJ65SBT-64AD', '', -1, '2026-12-21']
+  ];
+  await page.evaluate(async ([P, pur, sal]) => {
+    const base = `users/${getAuthState().currentUser.safeId}/companies/${curCompanyId()}/`;
+    const fs = firebase.firestore();
+    const at = () => ({ createdAt: firebase.firestore.FieldValue.serverTimestamp() }); // 화면 목록은 createdAt 순으로 구독한다
+    for (const [id, code, name, spec, init, safe] of P) await fs.collection(base + 'products').doc(id).set({ code, name, spec, unit: 'EA', price: 1000, initStock: init, safeStock: safe, memo: '', ...at() });
+    for (const [id, productId, item, spec, qty, date, rem, legacy] of pur) await fs.collection(base + 'purchases').doc(id).set({ productId, item, spec, qty, date, unitPrice: 1000, remainingQty: rem, vendor: '시험매입처', ...at(), ...(legacy ? { legacy: true } : {}) });
+    for (const [id, productId, item, spec, qty, date, legacy] of sal) await fs.collection(base + 'sales').doc(id).set({ productId, item, spec, qty, date, unitPrice: 2000, buyer: '시험거래처', ...at(), ...(legacy ? { legacy: true } : {}) });
+  }, [P, pur, sal]);
+  // 진짜 화면 입력으로도 한 건씩 (FIFO 를 타는 경로)
+  await addCustomer(page, '유니테크');
+  await addSale(page, { buyer: '유니테크', date: '2026-12-22', item: 'MR-J4-10B', qty: 1, price: 400000 });
+  await addCustomer(page, '오성');
+  await addPurchase(page, { vendor: '오성', date: '2026-12-22', item: 'QJ71C24N-R4', qty: 2, price: 500000 });
+
+  await nav(page, 'stock');
+  const rows = page.locator('#stock-list-card table.te-table tbody tr:not(.te-empty):not(.te-total-row)');
+  await expect(rows).toHaveCount(P.length);
+  const heads = await page.locator('#stock-list-card table.te-table thead th').allInnerTexts();
+  const col = (label) => { const i = heads.findIndex((h) => h.trim() === label); expect(i, label + ' 칸').toBeGreaterThanOrEqual(0); return i; };
+  const idOfCode = Object.fromEntries(P.map(([id, code]) => [code, id]));
+  const screen = {};
+  for (const tr of await rows.all()) {
+    const td = await tr.locator('td').allInnerTexts();
+    screen[idOfCode[td[col('품목코드')].trim()]] = { qty: Number(td[col('현재고')].replace(/,/g, '')), status: td[col('상태')].trim() };
+  }
+  expect(Object.keys(screen).sort()).toEqual(P.map((x) => x[0]).sort());
+
+  // 커넥터: 화면이 쓰던 자료를 그대로 메모리 저장소에 넣고 get_stock 을 부른다
+  const key = 'u/c1';
+  const byId = (arr) => Object.fromEntries(arr.map(({ id, ...d }) => [id, d]));
+  const store = memoryStore({ products: { [key]: byId(await dump(page, 'products')) }, purchases: { [key]: byId(await dump(page, 'purchases')) }, sales: { [key]: byId(await dump(page, 'sales')) } });
+  const who = { safeId: 'u', companies: [{ id: 'c1', name: '테스트상사' }] };
+  const conn = {};
+  for (const [id, code, name, spec] of P) {
+    const r = await callTool(store, who, 'get_stock', { query: code, limit: 50 });
+    const hit = r.items.find((x) => x.product_id === id);
+    expect(hit, `${code} 를 코드로 찾는다`).toBeTruthy();
+    expect([hit.name, hit.spec]).toEqual([name, spec]);
+    conn[id] = hit;
+  }
+  const table = P.map(([id, code, name, spec]) => ({ code, name, spec, screen: screen[id].qty, connector: conn[id].qty, status: screen[id].status, low: conn[id].low_stock, same: screen[id].qty === conn[id].qty }));
+  for (const t of table) {
+    expect(t.connector, `${t.code} ${t.name} ${t.spec}`).toBe(t.screen);
+    expect(t.low, `${t.code} 재고 부족 표시`).toBe(t.status !== '정상');
+  }
+  // 이름이 같고 규격이 다른 품목은 따로 나온다
+  const kr43 = await callTool(store, who, 'get_stock', { query: 'HGKR43' });
+  expect(kr43.items.map((x) => [x.spec, x.qty]).sort()).toEqual([['리퍼', screen.k02.qty], ['신품', screen.k01.qty]]);
+  // 없는 품목
+  const none = await callTool(store, who, 'get_stock', { query: 'NOPE-999' });
+  expect(none.items).toEqual([]);
+  expect(none.message).toMatch(/없습니다/);
+  // 대시보드 재고부족 수 = list_low_stock 수
+  const low = await callTool(store, who, 'list_low_stock', { limit: 50 });
+  expect(low.total).toBe(table.filter((t) => t.status !== '정상').length);
+  if (process.env.STOCK_COMPARE_OUT) fs.writeFileSync(process.env.STOCK_COMPARE_OUT, JSON.stringify(table, null, 1));
+});

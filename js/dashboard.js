@@ -64,7 +64,7 @@ const DashboardModule = (() => {
     const grossProfit = salesSubtotal - cogsTotal;
     const margin = salesSubtotal > 0 ? (grossProfit / salesSubtotal * 100) : 0;
     const missingCost = fySales.filter((r) => r.costOfGoods === undefined || r.costOfGoods === null).length;
-    const lowStock = stock.filter((r) => r.current <= 0 || (r.safeStock > 0 && r.current <= r.safeStock));
+    const lowStock = stock.filter(StockCalc.isLow); // 클로드 커넥터 list_low_stock 과 같은 기준
 
     document.getElementById('dash-fy-label').textContent = `— ${fy} 회계연도`;
     const salesDelta = monthToDateDelta(sales);

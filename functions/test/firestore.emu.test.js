@@ -16,7 +16,7 @@ async function makeStore(seed) {
   for (const c of ['emailIndex', 'mcpClients', 'mcpCodes', 'mcpTokens']) await db.recursiveDelete(db.collection(c));
   for (const [id, d] of Object.entries(seed.users)) await db.collection('users').doc(id).set(d);
   for (const [id, d] of Object.entries(seed.emailIndex)) await db.collection('emailIndex').doc(id).set(d);
-  for (const kind of ['customers', 'products']) for (const [k, docs] of Object.entries(seed[kind])) {
+  for (const kind of ['customers', 'products', 'purchases', 'sales']) for (const [k, docs] of Object.entries(seed[kind] || {})) {
     const [safeId, cid] = k.split('/');
     for (const [id, d] of Object.entries(docs)) await db.collection(`users/${safeId}/companies/${cid}/${kind}`).doc(id).set(d);
   }
@@ -73,5 +73,35 @@ test('Firestore 저장소: 연결 → 찾기 → 임시 전표 만들기·고치
     const stored = await db.collection('mcpTokens').get();
     assert.ok(stored.size >= 3);
     stored.forEach((d) => { assert.match(d.id, /^[0-9a-f]{64}$/); assert.ok(!JSON.stringify(d.data()).includes(r2.access_token)); assert.ok(d.data().expireAt); });
+  } finally { await s.close(); }
+});
+
+test('Firestore 저장소: 재고 조회는 필요한 칸만 읽고, 화면 계산과 같은 수량, 아무것도 쓰지 않는다', async () => {
+  const s = await start({ makeStore: async (seed) => {
+    const A = Object.keys(seed.users)[0];
+    seed.products[A + '/coA1'].p1 = { ...seed.products[A + '/coA1'].p1, code: 'J4-10', initStock: 1, safeStock: 2, unit: 'EA' };
+    seed.purchases = { [A + '/coA1']: { b1: { productId: 'p1', item: 'MR-J4-10B', spec: '100W', qty: 3, date: '2026-12-02', unitPrice: 300000, remainingQty: 3, vendor: '비밀매입처', total: 990000 } } };
+    seed.sales = { [A + '/coA1']: {
+      s1: { productId: 'p1', item: 'MR-J4-10B', spec: '100W', qty: 2, date: '2026-12-20', buyer: '비밀거래처', total: 880000, costOfGoods: 600000 },
+      s2: { productId: '', item: '케이블', spec: '3m', qty: 1, date: '2026-12-21' }
+    } };
+    return makeStore(seed);
+  } });
+  try {
+    const t = { token: (await connect(s, s.tokA)).tokens.access_token, company: '겐시스템' };
+    const src = await s.store.listStockSources(s.A, 'coA1');
+    // 거래처·금액·원가 칸은 읽어 오지도 않는다
+    assert.ok(!JSON.stringify(src.sales).match(/비밀거래처|880000|600000/));
+    assert.ok(!JSON.stringify(src.purchases).match(/비밀매입처|990000/));
+    const r = await call(s, t, 'get_stock', { query: 'J4 10B' });
+    assert.equal(r.isError, false, r.text);
+    assert.deepEqual(r.data.items, [{ product_id: 'p1', code: 'J4-10', name: 'MR-J4-10B', spec: '100W', unit: 'EA', qty: 2, safety_qty: 2, low_stock: true, last_in: '2026-12-02', last_out: '2026-12-20' }]);
+    assert.equal((await call(s, t, 'get_stock', { query: '케이블' })).data.items[0].qty, -1);   // 미등록 매출 줄도 이름+규격으로
+    assert.deepEqual((await call(s, t, 'list_low_stock')).data.items.map((x) => x.product_id).sort(), ['p1', 'p2', 'p3']);
+    // 읽기만 했다
+    const after = await call(s, t, 'get_stock', { query: 'MR' });
+    assert.equal(after.data.total, 2);
+    assert.equal((await db.collection(`users/${s.A}/companies/coA1/purchases`).doc('b1').get()).data().remainingQty, 3);
+    assert.equal((await db.collection(`users/${s.A}/companies/coA1/sales`).get()).size, 2);
   } finally { await s.close(); }
 });

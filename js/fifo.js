@@ -40,24 +40,9 @@ const FifoEngine = (() => {
   /** 특정 품목의 매입 뱃치(+초기재고 가상 뱃치)를, 남은 수량이 있는 것만
    * 오래된 날짜순으로 반환한다. */
   function getLots(productId) {
+    // 뱃치 고르기는 functions/lib/stock-calc.js 에 있다 (재고현황·클로드 커넥터와 같은 함수)
     const product = ProductsModule.getCache().find((p) => p.id === productId);
-    const lots = [];
-    if (product) {
-      const initRemaining = (product.initStockRemaining !== undefined)
-        ? product.initStockRemaining
-        : (product.initStock || 0);
-      if (initRemaining > 0) {
-        lots.push({ type: 'init', id: product.id, date: '0000-00-00', unitPrice: product.price || 0, remainingQty: initRemaining });
-      }
-    }
-    PurchaseModule.getCache()
-      .filter((r) => r.productId === productId && (r.remainingQty !== undefined ? r.remainingQty : r.qty) > 0)
-      .forEach((r) => lots.push({
-        type: 'purchase', id: r.id, date: r.date, unitPrice: r.unitPrice || 0,
-        remainingQty: r.remainingQty !== undefined ? r.remainingQty : r.qty
-      }));
-    lots.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : String(a.id).localeCompare(String(b.id))));
-    return lots;
+    return StockCalc.lotsOf(product || { id: productId }, PurchaseModule.getCache());
   }
 
   /**

@@ -32,7 +32,7 @@ test('연결: 401 안내 → 등록 → 허용 → 토큰, 그리고 기능 목�
     const note = await fetch(s.base + '/mcp', jpost({ jsonrpc: '2.0', method: 'notifications/initialized' }, h));
     assert.equal(note.status, 202);
     const list = await (await fetch(s.base + '/mcp', jpost({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, h))).json();
-    assert.deepEqual(list.result.tools.map((t) => t.name), ['list_companies', 'find_customers', 'find_products', 'list_drafts', 'create_draft', 'update_draft', 'discard_draft']);
+    assert.deepEqual(list.result.tools.map((t) => t.name), ['list_companies', 'find_customers', 'find_products', 'get_stock', 'list_low_stock', 'list_drafts', 'create_draft', 'update_draft', 'discard_draft']);
     for (const t of list.result.tools) {
       assert.ok(t.title && t.description && t.inputSchema.type === 'object', t.name);
       assert.ok(t.annotations.readOnlyHint === true || typeof t.annotations.destructiveHint === 'boolean', t.name);
@@ -289,12 +289,104 @@ test('공식 MCP 클라이언트(SDK)로도 붙는다', async () => {
     assert.equal(client.getServerVersion().name, 'ierp');
     assert.match(client.getInstructions(), /임시 전표/);
     const tools = await client.listTools();
-    assert.equal(tools.tools.length, 7);
+    assert.equal(tools.tools.length, 9);
     const r = await client.callTool({ name: 'create_draft', arguments: { company: '겐시스템', kind: 'sale', partner_id: 'c3', partner_name: '오성전기', items: [{ product_id: 'p3', name: '케이블', qty: 4, unit_price: 12000 }] } });
     assert.equal(r.isError, false);
     assert.equal(JSON.parse(r.content[0].text).items[0].unit_price, 12000);
     const e = await client.callTool({ name: 'discard_draft', arguments: { company: '겐시스템', draft_id: 'nope' } });
     assert.equal(e.isError, true);
     await client.close();
+  } finally { await s.close(); }
+});
+
+test('재고 조회: 화면과 같은 계산, 회사·계정 분리, 이름이 같아도 규격별로, 없는 품목은 빈 결과, 고치는 길 없음', async () => {
+  const s = await start({ makeStore: async (seed) => {
+    const { memoryStore } = require('../store');
+    const A = Object.keys(seed.users)[0], B = Object.keys(seed.users)[1];
+    seed.products[A + '/coA1'] = {
+      k1: { code: 'SV-043', name: 'HG-KR43', spec: '신품', initStock: 2, safeStock: 3, price: 100, unit: 'EA' },
+      k2: { code: 'SV-043R', name: 'HG-KR43', spec: '리퍼', initStock: 0, safeStock: 0, price: 50 },
+      k3: { code: 'CB-3', name: '케이블', spec: '3m', initStock: 10, safeStock: 0, price: 10 }
+    };
+    seed.products[A + '/coA2'] = { m1: { code: 'X', name: 'HG-KR43', spec: '둘째회사것', initStock: 99 } };
+    seed.products[B + '/coB1'] = { q9: { name: 'HG-KR43', spec: '남의것', initStock: 77 } };
+    seed.purchases = { [A + '/coA1']: {
+      b1: { productId: 'k1', item: 'HG-KR43', spec: '신품', qty: 5, date: '2026-12-01', unitPrice: 300000, remainingQty: 3 },
+      b2: { productId: '', item: 'HG-KR43', spec: '리퍼', qty: 4, date: '2026-12-05', unitPrice: 120000 },   // 미등록 줄 = 이름+규격으로 맞춘다
+      b3: { productId: 'k3', item: '케이블', spec: '3m', qty: 100, date: '2025-01-01', legacy: true }         // 과거 원장 = 재고에서 뺀다
+    } };
+    seed.sales = { [A + '/coA1']: {
+      s1: { productId: 'k1', item: 'HG-KR43', spec: '신품', qty: 4, date: '2026-12-10', total: 1, costOfGoods: 1 },
+      s2: { productId: 'k1', item: 'HG-KR43', spec: '신품', qty: -1, date: '2026-12-15' },                      // 반품 = 재고가 늘고 출고일이 아니다
+      s3: { productId: 'k2', item: 'HG-KR43', spec: '리퍼', qty: 1, date: '2026-12-12' }
+    } };
+    return memoryStore(seed);
+  } });
+  try {
+    const tA = (await connect(s, s.tokA)).tokens.access_token;
+    const tB = (await connect(s, s.tokB)).tokens.access_token;
+    const r = await call(s, tA, 'get_stock', { company: '겐시스템', query: 'HGKR43' });
+    assert.equal(r.isError, false);
+    assert.equal(r.data.company, '겐시스템');
+    const by = Object.fromEntries(r.data.items.map((x) => [x.spec, x]));
+    assert.deepEqual(Object.keys(by).sort(), ['리퍼', '신품']);                 // 같은 이름, 규격별로 따로. 다른 회사 것 없음
+    assert.deepEqual(by['신품'], { product_id: 'k1', code: 'SV-043', name: 'HG-KR43', spec: '신품', unit: 'EA', qty: 4, safety_qty: 3, low_stock: false, last_in: '2026-12-01', last_out: '2026-12-10' });
+    assert.deepEqual(by['리퍼'], { product_id: 'k2', code: 'SV-043R', name: 'HG-KR43', spec: '리퍼', qty: 3, low_stock: false, last_in: '2026-12-05', last_out: '2026-12-12' });
+    // 단가·원가·금액은 나가지 않는다
+    assert.doesNotMatch(r.text, /300000|120000|unit_price|fifo_unit_cost|stockValue|costOfGoods/);
+    // 코드로도, 띄어 쓴 여러 말로도
+    assert.equal((await call(s, tA, 'get_stock', { company: '겐시스템', query: 'sv-043r' })).data.items[0].product_id, 'k2');
+    assert.equal((await call(s, tA, 'get_stock', { company: '겐시스템', query: 'kr43 리퍼' })).data.total, 1);
+    // legacy 매입은 빠진다
+    assert.equal((await call(s, tA, 'get_stock', { company: '겐시스템', query: '케이블' })).data.items[0].qty, 10);
+    // 없는 품목 = 빈 결과 + 안내
+    const none = await call(s, tA, 'get_stock', { company: '겐시스템', query: 'MR-J5' });
+    assert.equal(none.isError, false);
+    assert.deepEqual([none.data.total, none.data.items], [0, []]);
+    assert.match(none.data.message, /없습니다/);
+    // 회사·계정 분리
+    assert.equal((await call(s, tA, 'get_stock', { company: '둘째회사', query: 'HG-KR43' })).data.items[0].qty, 99);
+    const other = await call(s, tB, 'get_stock', { query: 'HG-KR43' });
+    assert.deepEqual(other.data.items.map((x) => [x.product_id, x.qty]), [['q9', 77]]);
+    assert.equal((await call(s, tB, 'get_stock', { company: '겐시스템', query: 'HG' })).isError, true);
+    assert.equal((await call(s, tA, 'get_stock', { query: 'HG' })).isError, true);   // 회사가 여럿인데 안 정하면 묻는다
+    // limit
+    assert.equal((await call(s, tA, 'get_stock', { company: '겐시스템', query: 'HG', limit: 1 })).data.shown, 1);
+    // 재고 부족 목록 = 대시보드 기준 (0 이하 또는 안전재고 이하)
+    const low = await call(s, tA, 'list_low_stock', { company: '겐시스템' });
+    assert.deepEqual(low.data.items.map((x) => x.product_id), []);
+    // 고치는 길 없음: 재고·장부를 바꾸는 도구가 목록에 없고, 두 도구 모두 읽기 전용 표시
+    const list = await (await fetch(s.base + '/mcp', jpost({ jsonrpc: '2.0', id: 9, method: 'tools/list' }, { Authorization: 'Bearer ' + tA }))).json();
+    for (const n of ['get_stock', 'list_low_stock']) {
+      const t = list.result.tools.find((x) => x.name === n);
+      assert.equal(t.annotations.readOnlyHint, true);
+      assert.match(t.description, /읽기 전용/);
+    }
+    const writers = list.result.tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort();
+    assert.deepEqual(writers, ['create_draft', 'discard_draft', 'update_draft']);   // 임시 전표만 쓴다
+    const before = JSON.stringify([s.store._state.products, s.store._state.purchases, s.store._state.sales]);
+    await call(s, tA, 'get_stock', { company: '겐시스템', query: 'HG' });
+    await call(s, tA, 'list_low_stock', { company: '겐시스템' });
+    assert.equal(JSON.stringify([s.store._state.products, s.store._state.purchases, s.store._state.sales]), before);
+  } finally { await s.close(); }
+});
+
+test('재고 부족 목록: 0 이하·안전재고 이하만, 적은 순', async () => {
+  const s = await start({ makeStore: async (seed) => {
+    const { memoryStore } = require('../store');
+    const A = Object.keys(seed.users)[0];
+    seed.products[A + '/coA1'] = {
+      a: { name: '가', spec: '', initStock: 5, safeStock: 5 },   // 안전재고와 같음 → 부족
+      b: { name: '나', spec: '', initStock: 0, safeStock: 0 },   // 0 → 부족
+      c: { name: '다', spec: '', initStock: 9, safeStock: 2 },   // 정상
+      d: { name: '라', spec: '', initStock: 1, safeStock: 0 }    // 안전재고 없음 → 정상
+    };
+    seed.sales = { [A + '/coA1']: { s: { productId: 'b', item: '나', qty: 2, date: '2026-12-01' } } };
+    return memoryStore(seed);
+  } });
+  try {
+    const t = (await connect(s, s.tokA)).tokens.access_token;
+    const low = await call(s, t, 'list_low_stock', { company: '겐시스템' });
+    assert.deepEqual(low.data.items.map((x) => [x.name, x.qty, x.low_stock]), [['나', -2, true], ['가', 5, true]]);
   } finally { await s.close(); }
 });
