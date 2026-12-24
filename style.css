@@ -625,3 +625,9 @@ body.ai-open .ai-fab { display: none; }
 .sv-ver { color: var(--text2); font-size: 12px; }
 #sv-login-links a { color: inherit; text-decoration: underline; }
 .sv-guide-link { display: inline-flex; align-items: center; padding: 0 14px; height: 36px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; text-decoration: none; }
+
+/* 비밀번호 보기(눈 모양) — service.js attachEye */
+.pw-eye-wrap { position: relative; display: block; width: 100%; }
+.pw-eye-wrap input { width: 100%; padding-right: 42px !important; }
+.pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 34px !important; height: 34px; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--text2); display: grid; place-items: center; border-radius: 8px; cursor: pointer; }
+.pw-eye:hover { background: var(--surface2); color: var(--text); }

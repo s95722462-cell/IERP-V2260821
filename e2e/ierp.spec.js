@@ -2576,3 +2576,28 @@ test('내 자료 한 번에 내려받기: 거래처·품목·매출·매입·견
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#sv-export-xlsx')]);
   expect(dl.suggestedFilename()).toBe(`iERP_전체자료_테스트상사_${today()}.xlsx`);
 });
+
+test('비밀번호 보기: 눈 모양을 누르면 글자가 보이고, 로그인하면 다시 가려진다', async ({ page }) => {
+  await boot(page);
+  await page.click('#ls-logout-btn');
+  await expect(page.locator('#ls-login')).toBeVisible();
+  const pw = page.locator('#ls-login-pw');
+  const eye = page.locator('.pw-eye-wrap:has(#ls-login-pw) .pw-eye');
+  await page.fill('#ls-login-id', 'tester');
+  await pw.fill('secret123');
+  await expect(pw).toHaveAttribute('type', 'password');
+  await eye.click();
+  await expect(pw).toHaveAttribute('type', 'text');
+  await expect(eye).toHaveAttribute('aria-label', '비밀번호 가리기');
+  expect(await pw.inputValue()).toBe('secret123');                  // 눌러도 넣은 글자는 그대로
+  await eye.click();
+  await expect(pw).toHaveAttribute('type', 'password');
+  await eye.click();
+  await page.click('#ls-login-btn');                                // 보이는 채로 로그인해도
+  await expect(page.locator('#ls-app')).toBeVisible();
+  await expect(pw).toHaveAttribute('type', 'password');             // 다시 가려진다
+  await nav(page, 'settings');
+  await page.fill('#st-newpw', 'abcdef12');
+  await page.locator('.pw-eye-wrap:has(#st-newpw) .pw-eye').click();
+  await expect(page.locator('#st-newpw')).toHaveAttribute('type', 'text');
+});

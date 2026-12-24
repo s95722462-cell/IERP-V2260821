@@ -25,6 +25,41 @@ const ServiceModule = (() => {
   const el = (id) => document.getElementById(id);
   const won = (n) => Math.round(rawNum(n)).toLocaleString();
 
+
+  // ── 비밀번호 보기(눈 모양) ────────────────────────────────
+  const EYE_ON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.5 6.6C3.6 8.5 2 12 2 12s3.5 7 10 7c1.7 0 3.2-.4 4.5-1.1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+
+  /** 비밀번호 칸 오른쪽에 눈 모양 단추를 붙인다. 누르면 글자가 보이고, 다시 누르면 가려진다. */
+  function attachEye(input) {
+    if (!input || input.dataset.eye) return;
+    input.dataset.eye = '1';
+    const wrap = document.createElement('span');
+    wrap.className = 'pw-eye-wrap';
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pw-eye';
+    const paint = () => {
+      const shown = input.type === 'text';
+      btn.innerHTML = shown ? EYE_OFF : EYE_ON;
+      btn.setAttribute('aria-label', shown ? '비밀번호 가리기' : '비밀번호 보기');
+      btn.title = shown ? '비밀번호 가리기' : '비밀번호 보기';
+      btn.setAttribute('aria-pressed', shown ? 'true' : 'false');
+    };
+    btn.addEventListener('click', () => { input.type = input.type === 'password' ? 'text' : 'password'; paint(); input.focus(); });
+    paint();
+    wrap.appendChild(btn);
+  }
+  /** 로그인·로그아웃 뒤에는 다시 가려 둔다 (남이 어깨 너머로 보지 않게). */
+  function hidePasswords() {
+    document.querySelectorAll('.pw-eye-wrap input').forEach((i) => {
+      if (i.type === 'text') i.parentNode.querySelector('.pw-eye').click();
+    });
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  }
+
   // ── 설정 화면에 넣는 카드 ─────────────────────────────────
 
   function init() {
@@ -80,6 +115,9 @@ const ServiceModule = (() => {
       el('sv-new-pw').value = genPassword();
     }
 
+    attachEye(el('ls-login-pw'));
+    attachEye(el('st-newpw'));
+
     // 로그인 화면 아래에 이용 조건·개인정보 안내 링크
     const foot = document.querySelector('.ls-login-foot');
     if (foot && !el('sv-login-links')) {
@@ -94,6 +132,7 @@ const ServiceModule = (() => {
 
   /** 로그인 직후(main.js afterLoginSuccess)마다 불린다. */
   function onLogin() {
+    hidePasswords();
     const st = getSvcState();
     const card = el('sv-op-card');
     if (card) card.style.display = st.operator ? '' : 'none';
@@ -288,6 +327,8 @@ const ServiceModule = (() => {
           : '바꾸지 못했습니다: ' + (ex.message || ex.code);
       } finally { btn.disabled = false; }
     });
+    attachEye(el('sv-first-pw'));
+    attachEye(el('sv-first-pw2'));
     setTimeout(() => el('sv-first-pw') && el('sv-first-pw').focus(), 50);
   }
 
@@ -397,6 +438,7 @@ const ServiceModule = (() => {
 
   /** 로그아웃할 때: 열려 있던 창을 닫고 운영자 화면을 감춘다. */
   function clearData() {
+    hidePasswords();
     closeFirstLogin();
     closeDoc();
     const card = el('sv-op-card');
