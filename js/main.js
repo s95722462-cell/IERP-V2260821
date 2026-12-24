@@ -72,7 +72,7 @@ window.setNavPos = setNavPos;
 
 const ALL_MODULES = [
   CustomersModule, ProductsModule, SalesModule, PurchaseModule,
-  QuoteModule, OrderModule, StockModule, DailyModule, DashboardModule, SettingsModule, DataImportModule, AiDrafts
+  QuoteModule, OrderModule, StockModule, DailyModule, DashboardModule, SettingsModule, DataImportModule, AiDrafts, ServiceModule
 ];
 
 function initApp() {
@@ -152,6 +152,7 @@ function afterLoginSuccess() {
   LayoutShell.showMainApp();
   LayoutShell.renderCompanyTabs(companies, activeCoIdx);
   SettingsModule.renderCompanyList();
+  ServiceModule.onLogin(); // 운영자 화면 · 첫 로그인(비밀번호 바꾸기 + 이용 조건 동의)
 
   // 재연결 감시는 항상 하나만 돌게 한다 — 예전엔 로그아웃→로그인을 반복할
   // 때마다 감시 타이머가 하나씩 더 쌓였다.

@@ -2472,3 +2472,107 @@ test('메뉴 위치: 설정에서 위쪽으로 바꾸면 한 줄 메뉴가 되�
   await expect.poll(async () => (await side.boundingBox()).width).toBeLessThan(300);   // 폭이 줄어드는 움직임(0.15초)이 끝난 뒤
   expect((await page.evaluate(() => window.__mockFb.dump('users')))[0].navPos).toBe('left');
 });
+
+// ── 판매(서비스 운영): 고객 계정 · 첫 로그인 · 이용 조건 · 자료 내려받기 ──
+test('고객 계정: 운영자가 만들면 내 로그인은 그대로이고, 고객은 첫 로그인 때 비밀번호를 바꾸고 동의해야 쓸 수 있다', async ({ page }) => {
+  test.setTimeout(60000);
+  const dialogs = await boot(page);
+  await nav(page, 'settings');
+  await expect(page.locator('#sv-op-card')).toBeHidden();          // 보통 계정에는 운영자 화면이 없다
+  await expect(page.locator('#sv-support-card')).toContainText('gst0210@hotmail.com');
+  await page.click('#sv-open-terms');
+  await expect(page.locator('#sv-doc-body')).toContainText('월 30,000원(부가세 별도)');
+  await expect(page.locator('#sv-doc-body')).toContainText('고객이 넣은 자료는 고객의 것입니다');
+  await page.click('#sv-doc-close');
+  await page.click('#sv-open-privacy');
+  await expect(page.locator('#sv-doc-body')).toContainText('단가와 원가는 보내지 않습니다');
+  await page.click('#sv-doc-close');
+
+  // 운영자로 켜기
+  await page.evaluate(async () => { await saveSvcState({ operator: true }); ServiceModule.onLogin(); });
+  await expect(page.locator('#sv-op-card')).toBeVisible();
+  const tmpPw = await page.inputValue('#sv-new-pw');
+  expect(tmpPw).toMatch(/^[a-z]{4}-[2-9]{4}-[a-z]{2}$/);                 // 헷갈리는 글자 없는 임시 비밀번호가 미리 들어 있다
+  await page.fill('#sv-new-id', 'peak01');
+  await page.fill('#sv-new-co', '피크상사');
+  await page.fill('#sv-new-memo', '김과장 010');
+  await page.click('#sv-create');
+  await expect(page.locator('#sv-created'), dialogs.join(' | ')).toContainText('피크상사 계정을 만들었습니다');
+  await expect(page.locator('#sv-note')).toContainText('아이디: peak01');
+  await expect(page.locator('#sv-note')).toContainText('임시 비밀번호: ' + tmpPw);
+  await expect(page.locator('#sv-note')).toContainText('월 30,000원 (부가세 별도)');
+  await expect(page.locator('#sv-cust-list')).toContainText('고객 계정 1곳 · 쓰는 중 1곳 · 월 요금 합계 30,000원');
+  // 내 로그인은 그대로 (운영자 그대로, 두 번째 앱은 지워짐)
+  expect(await page.evaluate(() => getAuthState().currentUser.id)).toBe('tester');
+  expect(await page.evaluate(() => [window.__mockFb.secondaryCreates, window.__mockFb.secondaryDeleted])).toEqual([1, 1]);
+  const users = await page.evaluate(() => window.__mockFb.dump('users'));
+  const cust = users.find((u) => u.displayId === 'peak01');
+  expect([cust.mustChangePw, cust.companies.length, cust.companies[0].company]).toEqual([true, 1, '피크상사']);
+  expect(users.find((u) => u.displayId === 'tester').svcCustomers.map((c) => [c.username, c.company, c.fee, c.status])).toEqual([['peak01', '피크상사', 30000, 'active']]);
+
+  // 같은 아이디로는 또 못 만든다
+  await page.fill('#sv-new-id', 'peak01');
+  await page.fill('#sv-new-co', '또');
+  await page.click('#sv-create');
+  expect((await page.evaluate(() => window.__mockFb.dump('users'))).length).toBe(2);
+
+  // 해지 표시
+  await page.locator('#sv-cust-list button[data-sv="stop"]').click();
+  await expect(page.locator('#sv-cust-list')).toContainText('쓰는 중 0곳 · 월 요금 합계 0원');
+
+  // 고객이 임시 비밀번호로 처음 들어온다
+  await page.click('#ls-logout-btn');
+  await expect(page.locator('#ls-login')).toBeVisible();
+  await expect(page.locator('#sv-login-links')).toContainText('이용 조건');
+  await page.fill('#ls-login-id', 'peak01');
+  await page.fill('#ls-login-pw', tmpPw);
+  await page.click('#ls-login-btn');
+  await expect(page.locator('#sv-first-bg')).toBeVisible();
+  await expect(page.locator('#sv-op-card')).toBeHidden();          // 고객에게는 운영자 화면이 없다
+  await page.fill('#sv-first-pw', 'short');
+  await page.fill('#sv-first-pw2', 'short');
+  await page.click('#sv-first-save');
+  await expect(page.locator('#sv-first-err')).toContainText('8자 이상');
+  await page.fill('#sv-first-pw', 'newpass-2026');
+  await page.fill('#sv-first-pw2', 'newpass-2027');
+  await page.click('#sv-first-save');
+  await expect(page.locator('#sv-first-err')).toContainText('서로 다릅니다');
+  await page.fill('#sv-first-pw2', 'newpass-2026');
+  await page.click('#sv-first-save');
+  await expect(page.locator('#sv-first-err')).toContainText('동의해 주세요');
+  await page.check('#sv-first-agree');
+  await page.click('#sv-first-save');
+  await expect(page.locator('#sv-first-bg')).toHaveCount(0);
+  const after = (await page.evaluate(() => window.__mockFb.dump('users'))).find((u) => u.displayId === 'peak01');
+  expect(after.mustChangePw).toBe(false);
+  expect(after.agreedAt).toContain('v2026-12-24');
+  expect(await page.evaluate(() => window.__mockFb.pwChanges)).toBe(1);
+
+  // 고객은 자기 빈 장부만 본다. 다시 들어오면 창이 뜨지 않고, 임시 비밀번호는 더 안 된다
+  await nav(page, 'customers');
+  await expect(page.locator('#ls-company-tabs')).toContainText('피크상사');
+  await page.click('#ls-logout-btn');
+  await page.fill('#ls-login-id', 'peak01');
+  await page.fill('#ls-login-pw', tmpPw);
+  await page.click('#ls-login-btn');
+  await expect(page.locator('#ls-login-err')).not.toHaveText('');
+  await page.fill('#ls-login-pw', 'newpass-2026');
+  await page.click('#ls-login-btn');
+  await expect(page.locator('#ls-app')).toBeVisible();
+  await expect(page.locator('#sv-first-bg')).toHaveCount(0);
+});
+
+test('내 자료 한 번에 내려받기: 거래처·품목·매출·매입·견적서·발주서가 시트 6장으로 나온다', async ({ page }) => {
+  await boot(page);
+  await addCustomer(page, '유니테크');
+  await addProduct(page, { name: 'HG-KR43', spec: '리퍼', price: 200000, init: 5 });
+  await addSale(page, { buyer: '유니테크', date: today(), item: 'HG-KR43', qty: 2, price: 250000 });
+  const sheets = await page.evaluate(() => ServiceModule.exportSheets());
+  expect(Object.keys(sheets)).toEqual(['거래처', '품목', '매출', '매입', '견적서', '발주서']);
+  expect(sheets['거래처'][0]['회사명']).toBe('유니테크');
+  expect([sheets['품목'][0]['품목명'], sheets['품목'][0]['초기재고']]).toEqual(['HG-KR43', 5]);
+  expect([sheets['매출'][0]['수량'], sheets['매출'][0]['합계']]).toEqual([2, 550000]);
+  await nav(page, 'settings');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#sv-export-xlsx')]);
+  expect(dl.suggestedFilename()).toBe(`iERP_전체자료_테스트상사_${today()}.xlsx`);
+});

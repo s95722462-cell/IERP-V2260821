@@ -6,6 +6,7 @@
   const listeners = new Set();       // {path, orderBy, cb}
   const accounts = new Map();        // email -> password
   let authUser = null;
+  let actAs = null;
   const authCbs = [];
   let seq = 0;
   let offline = false;
@@ -43,7 +44,8 @@
 
   function checkPerm(path, id) {
     // Mirrors firestore.rules
-    const email = authUser ? authUser.email.toLowerCase() : null;
+    const who = actAs || authUser; // actAs = 두 번째 앱(고객 계정 만들기)으로 들어온 사용자
+    const email = who ? who.email.toLowerCase() : null;
     const parts = path.split('/');
     if (parts[0] === 'users') {
       const safeId = parts.length === 1 ? id : parts[1];
@@ -191,6 +193,25 @@
     };
   }
   function setAuth(u) { authUser = u; authInstance.currentUser = u; authCbs.forEach((cb) => cb(u)); }
+  // 이름 붙은 두 번째 앱: 로그인 상태는 따로(본 화면의 로그인을 건드리지 않는다), 계정·자료는 같은 곳
+  function secondaryApp() {
+    const a = {
+      currentUser: null,
+      async setPersistence() {},
+      async createUserWithEmailAndPassword(email, pw) {
+        email = email.toLowerCase();
+        if (accounts.has(email)) { const e = new Error('in use'); e.code = 'auth/email-already-in-use'; throw e; }
+        if (String(pw).length < 6) { const e = new Error('weak'); e.code = 'auth/weak-password'; throw e; }
+        accounts.set(email, pw); a.currentUser = mkUser(email); window.__mockFb.secondaryCreates++; return { user: a.currentUser };
+      },
+      async signOut() { a.currentUser = null; }
+    };
+    // 이 앱의 Firestore 는 이 앱에 로그인한 사용자 자격으로 쓴다 (규칙도 그 사용자로 본다)
+    const fs = { collection: (path) => ({ doc: (id) => ({
+      async set(data, opts) { actAs = a.currentUser || { email: '' }; try { return await firestoreInstance.collection(path).doc(id).set(data, opts); } finally { actAs = null; } }
+    }) }) };
+    return { auth: () => a, firestore: () => fs, async delete() { window.__mockFb.secondaryDeleted++; } };
+  }
   const authInstance = {
     currentUser: null,
     onAuthStateChanged(cb) { authCbs.push(cb); setTimeout(() => cb(authUser), 0); },
@@ -210,9 +231,10 @@
   const authFn = () => authInstance;
   authFn.Auth = { Persistence: { LOCAL: 'local', SESSION: 'session', NONE: 'none' } };
 
-  window.firebase = { initializeApp: () => ({}), auth: authFn, firestore: firestoreFn };
+  window.firebase = { initializeApp: (cfg, name) => (name ? secondaryApp() : {}), auth: authFn, firestore: firestoreFn };
   window.__mockFb = {
-    store, pwChanges: 0, txRetries: 0, beforeTxCommit: null,
+    store, pwChanges: 0, txRetries: 0, beforeTxCommit: null, secondaryCreates: 0, secondaryDeleted: 0,
+    passwordOf(email) { return accounts.get(String(email).toLowerCase()); },
     dump(path) { return Array.from(col(path).entries()).map(([id, d]) => ({ id, ...clone(d) })); },
     paths() { return Array.from(store.keys()); },
     get writes() { return writeCount; },

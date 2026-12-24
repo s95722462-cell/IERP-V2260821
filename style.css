@@ -603,3 +603,25 @@ body.ai-open .ai-fab { display: none; }
 .st-nav-ico-l::before { left: 0; top: 0; bottom: 0; width: 14px; }
 .st-nav-ico-t::before { left: 0; top: 0; right: 0; height: 9px; }
 @media (max-width: 768px) { .st-nav-pos { opacity: .6; } }
+
+/* ───── 서비스 운영 (service.js): 고객 계정 · 첫 로그인 · 이용 조건 ───── */
+.sv-created { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--accent-soft); font-size: 13px; line-height: 1.7; }
+.sv-created pre { margin: 8px 0; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; white-space: pre-wrap; font: 13px/1.6 inherit; user-select: all; }
+.sv-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sv-table th { text-align: left; color: var(--text2); font-weight: 600; border-bottom: 1px solid var(--border); padding: 6px 8px; white-space: nowrap; }
+.sv-table td { padding: 7px 8px; border-bottom: 1px solid var(--border); }
+.sv-table .r { text-align: right; }
+.sv-first-bg { z-index: 4000; }
+.sv-first { width: min(440px, calc(100vw - 32px)); }
+.sv-first .fg label { display: block; font-size: 12.5px; color: var(--text2); margin-bottom: 4px; }
+.sv-first .fg input { width: 100%; }
+.sv-doc-bg { z-index: 4100; }
+.sv-doc { width: min(680px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); display: flex; flex-direction: column; }
+.sv-doc-body { overflow-y: auto; font-size: 13.5px; line-height: 1.75; padding-right: 6px; }
+.sv-doc-body h3 { margin: 0 0 2px; font-size: 18px; }
+.sv-doc-body h4 { margin: 14px 0 4px; font-size: 14px; }
+.sv-doc-body p, .sv-doc-body ul { margin: 4px 0; }
+.sv-doc-body ul { padding-left: 18px; }
+.sv-ver { color: var(--text2); font-size: 12px; }
+#sv-login-links a { color: inherit; text-decoration: underline; }
+.sv-guide-link { display: inline-flex; align-items: center; padding: 0 14px; height: 36px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; text-decoration: none; }

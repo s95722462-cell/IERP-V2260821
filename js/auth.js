@@ -27,6 +27,9 @@ let authInstance = null;
 let currentUser = null;      // { id, safeId }
 let companies = [];          // 이 계정이 관리하는 회사 목록
 let activeCoIdx = 0;
+// 서비스 운영(service.js): operator = 고객 계정을 만들어 주는 운영자, mustChangePw = 임시 비밀번호 상태,
+// agreedAt = 이용 조건에 동의한 때, customers = 운영자가 만든 고객 계정 목록(운영자 계정에만 있음)
+let svc = { operator: false, mustChangePw: false, agreedAt: '', customers: [] };
 let navPos = 'left';         // 메뉴 위치: 'left'(왼쪽) | 'top'(위쪽) — 이 계정의 모든 기기 공통
 let hiddenMenus = [];        // 이 계정이 꺼 둔 메뉴 id (모든 기기 공통)
 
@@ -62,6 +65,8 @@ function applyUserDoc(safeId, data) {
   activeCoIdx = data.activeCoIdx || 0;
   hiddenMenus = Array.isArray(data.hiddenMenus) ? data.hiddenMenus.slice() : [];
   navPos = data.navPos === 'top' ? 'top' : 'left';
+  svc = { operator: data.operator === true, mustChangePw: data.mustChangePw === true, agreedAt: data.agreedAt || '',
+    customers: Array.isArray(data.svcCustomers) ? data.svcCustomers.slice() : [] };
 }
 
 // ── 초기화 / 자동 복원 ──────────────────────────────────────
@@ -227,6 +232,7 @@ async function doLogout() {
   companies = [];
   activeCoIdx = 0;
   hiddenMenus = [];
+  svc = { operator: false, mustChangePw: false, agreedAt: '', customers: [] };
 }
 
 /** 회사 목록/현재 선택 회사를 Firestore에 저장합니다. */
@@ -263,9 +269,24 @@ async function saveNavPos(pos) {
 }
 function getNavPos() { return navPos; }
 
+/** 서비스 운영 관련 값(service.js)을 읽고 저장합니다. 저장은 내 계정 문서에만 합니다. */
+function getSvcState() { return { ...svc, customers: svc.customers.slice() }; }
+async function saveSvcState(patch) {
+  const doc = {};
+  if ('operator' in patch) { svc.operator = !!patch.operator; doc.operator = svc.operator; }
+  if ('mustChangePw' in patch) { svc.mustChangePw = !!patch.mustChangePw; doc.mustChangePw = svc.mustChangePw; }
+  if ('agreedAt' in patch) { svc.agreedAt = patch.agreedAt; doc.agreedAt = svc.agreedAt; }
+  if ('customers' in patch) { svc.customers = patch.customers.slice(); doc.svcCustomers = svc.customers; }
+  if (!currentUser) return;
+  await updateDoc('users', currentUser.safeId, doc);
+}
+
 window.saveUserMeta = saveUserMeta;
 window.saveHiddenMenus = saveHiddenMenus;
 window.getHiddenMenus = getHiddenMenus;
 window.saveNavPos = saveNavPos;
 window.getNavPos = getNavPos;
+window.getSvcState = getSvcState;
+window.saveSvcState = saveSvcState;
+window.defaultCompanyFields = defaultCompanyFields;
 window.getAuthState = getAuthState;

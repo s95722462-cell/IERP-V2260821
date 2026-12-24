@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>iERP 처음 쓰는 법</title>
+<style>
+  :root { --bg:#F5F6F8; --card:#fff; --text:#101828; --sub:#5B6472; --line:#E3E6EB; --accent:#4F46E5; --soft:#EEF0FF; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14161A; --card:#1D2026; --text:#ECEEF2; --sub:#A3ABB8; --line:#2E333C; --accent:#8B93FF; --soft:#262A45; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.75 "Pretendard","Malgun Gothic","Apple SD Gothic Neo",sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:28px 18px 60px; }
+  h1 { font-size:26px; margin:0 0 4px; }
+  .lead { color:var(--sub); margin:0 0 22px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; margin-bottom:14px; }
+  h2 { font-size:18px; margin:0 0 8px; display:flex; align-items:center; gap:10px; }
+  h2 b { flex:none; width:28px; height:28px; border-radius:50%; background:var(--accent); color:#fff; font-size:14px; display:grid; place-items:center; }
+  ol, ul { margin:6px 0; padding-left:22px; }
+  li { margin:3px 0; }
+  .tip { background:var(--soft); border-radius:10px; padding:10px 14px; margin-top:10px; font-size:14.5px; }
+  kbd { border:1px solid var(--line); border-radius:6px; padding:1px 7px; font:inherit; font-size:14px; background:var(--bg); white-space:nowrap; }
+  footer { color:var(--sub); font-size:14px; text-align:center; margin-top:22px; }
+  a { color:var(--accent); }
+  @media print { body { background:#fff; } section { break-inside:avoid; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>iERP 처음 쓰는 법</h1>
+  <p class="lead">거래처 · 품목 · 매입 · 매출 · 재고 · 견적서 · 발주서. 순서대로 따라 하시면 30분이면 됩니다.</p>
+
+  <section><h2><b>1</b>처음 들어가기</h2>
+    <ol><li>받으신 주소로 들어가 <kbd>아이디</kbd>와 <kbd>임시 비밀번호</kbd>를 넣습니다.</li>
+    <li>새 비밀번호(8자 이상)를 두 번 넣고, 이용 조건에 동의한 뒤 <kbd>시작하기</kbd>를 누릅니다.</li>
+    <li>자주 쓰는 PC라면 <kbd>로그인 상태 유지</kbd>를 켜 두면 편합니다.</li></ol>
+    <div class="tip">휴대폰에서도 같은 주소로 들어가면 됩니다. 홈 화면에 추가해 두면 앱처럼 열립니다.</div></section>
+
+  <section><h2><b>2</b>회사 정보 넣기</h2>
+    <ol><li>왼쪽(또는 위쪽) 메뉴에서 <kbd>설정</kbd> → 회사 관리의 <kbd>수정</kbd>을 누릅니다.</li>
+    <li>사업자번호·대표자·주소·전화·계좌를 넣고 저장합니다. 이 내용이 거래명세서와 견적서에 찍힙니다.</li>
+    <li>도장과 회사 로고 그림이 있으면 설정에서 올립니다.</li></ol></section>
+
+  <section><h2><b>3</b>거래처와 품목 넣기</h2>
+    <ul><li><kbd>거래처</kbd>, <kbd>품목</kbd> 메뉴에서 하나씩 넣을 수 있습니다.</li>
+    <li>많으면 엑셀로 한 번에 올립니다. <kbd>데이터 가져오기</kbd> 메뉴에서 ① 거래처 → ② 품목 순서로 올립니다. 쓰던 프로그램의 매입·매출 내역도 같은 곳에서 올릴 수 있습니다.</li>
+    <li>지금 갖고 있는 재고는 품목의 <kbd>초기재고</kbd>에 넣습니다.</li></ul>
+    <div class="tip">미리 다 넣지 않아도 됩니다. 매입·매출을 쓰다가 없는 거래처나 품목을 치면 그 자리에서 등록됩니다.</div></section>
+
+  <section><h2><b>4</b>매입 넣기 (물건이 들어올 때)</h2>
+    <ol><li><kbd>매입관리</kbd> → <kbd>+ 새 매입 등록</kbd>.</li>
+    <li>공급업체, 품목, 수량, 단가를 넣고 저장합니다. 재고가 그만큼 늘어납니다.</li></ol></section>
+
+  <section><h2><b>5</b>매출 넣기와 거래명세서</h2>
+    <ol><li><kbd>매출관리</kbd> → <kbd>+ 새 매출 등록</kbd>. 거래처, 품목, 수량, 단가를 넣고 저장합니다. 재고가 그만큼 줄어듭니다.</li>
+    <li>저장한 전표를 눌러 <kbd>이 전표 명세서 발행</kbd>으로 거래명세서를 인쇄하거나 PDF로 저장합니다. 휴대폰에서는 바로 공유할 수 있습니다.</li>
+    <li>세금계산서는 매출관리의 <kbd>홈택스 일괄발급</kbd>으로 파일을 만들어 홈택스에 올립니다.</li></ol></section>
+
+  <section><h2><b>6</b>재고 보기</h2>
+    <ul><li><kbd>재고현황</kbd>에서 품목별 남은 수량과 금액을 봅니다.</li>
+    <li>재고 금액은 먼저 들어온 것부터 나간 것으로 계산합니다(선입선출).</li></ul></section>
+
+  <section><h2><b>7</b>견적서와 발주서</h2>
+    <ul><li><kbd>견적서</kbd>: 만들어서 PDF로 보내고, 수주가 되면 <kbd>매출로 넘기기</kbd>.</li>
+    <li><kbd>발주서</kbd>: 국내용(한글)과 해외용(영문)이 있습니다. 물건이 오면 <kbd>입고 잡기</kbd>를 눌러 매입으로 넘기며, 나눠서 들어와도 됩니다.</li></ul></section>
+
+  <section><h2><b>8</b>말로 입력하기 (선택)</h2>
+    <p>Claude 앱을 쓰신다면 iERP를 연결해 말이나 글로 임시 전표·견적을 만들고 재고를 물어볼 수 있습니다. 연결 방법은 문의해 주시면 같이 해 드립니다. 만들어진 것은 임시 전표이며, iERP에서 확인하고 저장해야 장부에 들어갑니다.</p></section>
+
+  <section><h2><b>9</b>자료 지키기</h2>
+    <ul><li>자료는 하루 한 번 자동으로 백업됩니다.</li>
+    <li><kbd>설정</kbd> → <kbd>엑셀로 모두 내려받기</kbd>로 언제든 전체 자료를 받아 둘 수 있습니다.</li>
+    <li>비밀번호는 <kbd>설정</kbd>에서 바꿉니다. 잊으셨으면 문의해 주세요.</li></ul></section>
+
+  <section><h2><b>?</b>문의</h2>
+    <p>(주)겐시스템 · 054-475-9600 · <a href="mailto:gst0210@hotmail.com">gst0210@hotmail.com</a> · 평일 9시~18시</p></section>
+
+  <footer><a href="./">iERP로 돌아가기</a></footer>
+</main>
+</body>
+</html>
