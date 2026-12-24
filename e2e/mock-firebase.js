@@ -42,22 +42,46 @@
     return out;
   }
 
-  function checkPerm(path, id) {
-    // Mirrors firestore.rules
-    const who = actAs || authUser; // actAs = 두 번째 앱(고객 계정 만들기)으로 들어온 사용자
+  // firestore.rules 를 그대로 옮긴 것. op = 'get' | 'list' | 'create' | 'update' | 'delete'
+  function checkPerm(path, id, op) {
+    op = op || 'get';
+    const deny = () => { const e = new Error('Missing or insufficient permissions.'); e.code = 'permission-denied'; throw e; };
+    const who = actAs || authUser; // actAs = 두 번째 앱(계정 만들기)으로 들어온 사용자
     const email = who ? who.email.toLowerCase() : null;
     const parts = path.split('/');
+    const isOwner = (safeId) => !!email && email === (safeId + '@ierp.local').toLowerCase();
+    const staffOf = (safeId) => (email ? col('users/' + safeId + '/staff').get(email) : null);
+    const isStaff = (safeId) => { const d = staffOf(safeId); return !!d && d.active === true; };
+    const isEditor = (safeId) => isStaff(safeId) && staffOf(safeId).role === 'editor';
     if (parts[0] === 'users') {
       const safeId = parts.length === 1 ? id : parts[1];
-      const exists = parts.length === 1 && col('users').has(id);
-      if (parts.length === 1 && !exists) return; // get on missing doc allowed
-      if (!email || email !== (safeId + '@ierp.local').toLowerCase()) {
-        const e = new Error('Missing or insufficient permissions.'); e.code = 'permission-denied'; throw e;
+      if (parts.length === 1) {
+        if (op === 'get') { if (!col('users').has(id) || isOwner(safeId) || isStaff(safeId)) return; deny(); }
+        if (op === 'list') deny();
+        if (!isOwner(safeId)) deny();
+        return;
       }
+      if (parts[2] === 'staff' && parts.length === 3) {
+        if (isOwner(safeId)) return;
+        if (op === 'get' && email && email === id) return;
+        deny();
+      }
+      if (parts[2] === 'companies' && parts.length === 5) {
+        const c = parts[4];
+        if (isOwner(safeId)) return;
+        if (op === 'get' || op === 'list') { if (isStaff(safeId)) return; deny(); }
+        if (op === 'create') { if (isEditor(safeId) && c !== 'meta') return; deny(); }
+        if (isEditor(safeId) && c !== 'meta' && c !== 'logs') return;
+        deny();
+      }
+      deny(); // 규칙에 없는 경로
     }
-    if (parts[0] === 'emailIndex' && (!email || email !== String(id).toLowerCase())) {
-      const e = new Error('Missing or insufficient permissions.'); e.code = 'permission-denied'; throw e;
+    if (parts[0] === 'emailIndex') {
+      if (op === 'delete' || op === 'list') deny();
+      if (!email || email !== String(id).toLowerCase()) deny();
+      return;
     }
+    deny();
   }
 
   function notify(path) {
@@ -96,7 +120,7 @@
   }
 
   function writeSet(path, id, data, merge) {
-    checkPerm(path, id);
+    checkPerm(path, id, col(path).has(id) ? 'update' : 'create');
     const c = col(path);
     const resolved = resolve(data);
     const base = merge && c.has(id) ? c.get(id) : {};
@@ -117,22 +141,30 @@
       },
       async set(data, opts) { writeSet(path, id, data, opts && opts.merge); notify(path); },
       async update(data) {
-        checkPerm(path, id);
+        checkPerm(path, id, 'update');
         if (!col(path).has(id)) { const e = new Error('No document to update'); e.code = 'not-found'; throw e; }
         writeSet(path, id, data, true); notify(path);
       },
-      async delete() { checkPerm(path, id); writeCount++; versions.set(path + '/' + id, (versions.get(path + '/' + id) || 0) + 1); col(path).delete(id); notify(path); }
+      async delete() { checkPerm(path, id, 'delete'); writeCount++; versions.set(path + '/' + id, (versions.get(path + '/' + id) || 0) + 1); col(path).delete(id); notify(path); }
     };
   }
 
-  function query(path, orderBy) {
+  function query(path, orderBy, lim) {
     return {
-      orderBy(field, dir) { return query(path, { field, dir: dir || 'asc' }); },
+      orderBy(field, dir) { return query(path, { field, dir: dir || 'asc' }, lim); },
+      limit(n) { return query(path, orderBy, n); },
       doc(id) { return docRef(path, id || ('auto_' + (++seq))); },
       async add(data) { const id = 'auto_' + (++seq) + '_' + Math.random().toString(36).slice(2, 7); await docRef(path, id).set(data); return { id }; },
       async get() {
-        checkPerm(path, '');
-        const docs = Array.from(col(path).entries()).map(([id, d]) => ({ id, data: () => hydrate(clone(d)) }));
+        checkPerm(path, '', 'list');
+        let rows = Array.from(col(path).entries()).map(([id, d]) => ({ id, d }));
+        if (orderBy) {
+          const { field, dir } = orderBy;
+          rows = rows.filter((x) => x.d[field] !== undefined && x.d[field] !== null);
+          rows.sort((x, y) => { const c = x.d[field] < y.d[field] ? -1 : x.d[field] > y.d[field] ? 1 : 0; return dir === 'desc' ? -c : c; });
+        }
+        if (lim) rows = rows.slice(0, lim);
+        const docs = rows.map(({ id, d }) => ({ id, data: () => hydrate(clone(d)) }));
         return { docs, size: docs.length, empty: !docs.length };
       },
       onSnapshot(a, b, c) {
@@ -140,7 +172,7 @@
         const cb = (a && typeof a === 'object') ? b : a;
         const errCb = (a && typeof a === 'object') ? c : b;
         const l = { path, orderBy, cb, includeMeta: !!opts.includeMetadataChanges };
-        try { checkPerm(path, ''); } catch (e) { setTimeout(() => errCb && errCb(e), 0); return () => {}; }
+        try { checkPerm(path, '', 'list'); } catch (e) { setTimeout(() => errCb && errCb(e), 0); return () => {}; }
         listeners.add(l); fire(l);
         return () => listeners.delete(l);
       }

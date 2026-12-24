@@ -153,8 +153,10 @@ const CustomersModule = (() => {
       fax: document.getElementById('cu-fax').value,
       email: document.getElementById('cu-email').value,
       addr: document.getElementById('cu-addr').value,
-      memo: document.getElementById('cu-memo').value
+      memo: document.getElementById('cu-memo').value,
+      ...AuditLog.stamp()
     };
+    AuditLog.add({ kind: '거래처', action: editingId ? '수정' : '등록', party: name });
     if (editingId) {
       await updateDoc(path(), editingId, data);
     } else {
@@ -164,8 +166,11 @@ const CustomersModule = (() => {
   }
 
   async function remove(id) {
+    if (!Perm.guardDelete()) return;
     if (!confirm('이 거래처를 삭제하시겠습니까?')) return;
+    const gone = cache.find((r) => r.id === id) || {};
     await deleteDoc(path(), id);
+    AuditLog.add({ kind: '거래처', action: '삭제', party: gone.name || '', snap: [{ item: gone.name || '', spec: gone.bizno || '' }] });
     showToast('거래처를 삭제했습니다');
   }
 

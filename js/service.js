@@ -19,7 +19,7 @@
 const ServiceModule = (() => {
   // 판매 조건 — 고치려면 여기와 termsHtml() 을 같이 본다
   const SELLER = { name: '(주)겐시스템', email: 'gst0210@hotmail.com', tel: '054-475-9600' };
-  const PLAN = { fee: 30000, freeDays: 30, keepDays: 30 };
+  const PLAN = { fee: 30000, staffFee: 50000, staffIncluded: 5, freeDays: 30, keepDays: 30 };
   const TERMS_VERSION = '2026-12-24';
   const MIN_PW = 8;
   const el = (id) => document.getElementById(id);
@@ -96,6 +96,7 @@ const ServiceModule = (() => {
               <div style="display:flex;gap:6px"><input id="sv-new-pw" autocomplete="off" spellcheck="false" style="flex:1;min-width:0"><button type="button" id="sv-gen-pw" style="width:auto;white-space:nowrap">새로 뽑기</button></div>
             </div>
             <div class="fg"><label>월 요금 (부가세 별도)</label><input id="sv-new-fee" inputmode="numeric" value="${won(PLAN.fee)}"></div>
+            <div class="fg"><label>직원 계정 수</label><select id="sv-new-staff"><option value="0">없음 (기본 3만 원)</option><option value="5">5명까지 (5만 원)</option><option value="10">10명까지</option></select></div>
             <div class="fg" style="grid-column:1/-1"><label>메모 (담당자·연락처 등, 운영자만 봄)</label><input id="sv-new-memo" autocomplete="off"></div>
           </div>
           <button class="ls-btn-primary" id="sv-create" style="width:auto;margin-top:10px">계정 만들기</button>
@@ -112,6 +113,8 @@ const ServiceModule = (() => {
       el('sv-cust-list').addEventListener('click', onListClick);
       el('sv-created').addEventListener('click', (e) => { if (e.target.closest('#sv-copy-note')) copyNote(); });
       bindCommaInput(el('sv-new-fee'));
+      // 직원 수를 고르면 요금도 같이 바뀐다 (고쳐 쓸 수 있음)
+      el('sv-new-staff').addEventListener('change', (e) => { el('sv-new-fee').value = won(e.target.value === '0' ? PLAN.fee : PLAN.staffFee); });
       el('sv-new-pw').value = genPassword();
     }
 
@@ -147,6 +150,14 @@ const ServiceModule = (() => {
           (e) => alert('저장하지 못했습니다: ' + e.message));
       }
     } catch (e) { /* 주소를 못 읽어도 로그인은 그대로 */ }
+    // 요금제 바꾸기(직원 계정 켜기): 운영자가 알려 준 주소 ?staff=5 를 고객이 로그인한 채 한 번 연다
+    try {
+      const n = Number(new URLSearchParams(location.search).get('staff'));
+      if ([5, 10].includes(n) && Perm.isOwner() && !st.operator && st.staffMax !== n
+        && confirm(`직원 계정을 ${n}명까지 쓰는 요금제로 바꿀까요?\n\n월 요금이 달라집니다. ${SELLER.name} 과(와) 약속한 경우에만 눌러 주세요.`)) {
+        saveSvcState({ staffMax: n }).then(() => StaffModule.onLogin(), (e) => alert('저장하지 못했습니다: ' + e.message));
+      }
+    } catch (e) { /* 주소를 못 읽어도 로그인은 그대로 */ }
     if (st.mustChangePw) openFirstLogin();
   }
 
@@ -173,15 +184,16 @@ const ServiceModule = (() => {
     const password = el('sv-new-pw').value.trim();
     const fee = rawNum(el('sv-new-fee').value);
     const memo = el('sv-new-memo').value.trim();
+    const staffMax = rawNum(el('sv-new-staff').value);
     if (!username || !company || !password) { alert('아이디, 회사명, 임시 비밀번호는 필수입니다'); return; }
     if (/\s/.test(username)) { alert('아이디에는 빈칸을 넣을 수 없습니다'); return; }
     if (password.length < MIN_PW) { alert(`임시 비밀번호는 ${MIN_PW}자 이상이어야 합니다`); return; }
     const btn = el('sv-create');
     btn.disabled = true;
     try {
-      await createAccount({ username, company, password, fee });
+      await createAccount({ username, company, password, fee, staffMax });
       const st = getSvcState();
-      const rec = { id: genId(), username, company, fee, memo, createdAt: todayStr(), status: 'active' };
+      const rec = { id: genId(), username, company, fee, staffMax, memo, createdAt: todayStr(), status: 'active' };
       await saveSvcState({ customers: [rec].concat(st.customers) });
       lastNote = noteText(rec, password);
       const box = el('sv-created');
@@ -191,6 +203,7 @@ const ServiceModule = (() => {
         <button type="button" id="sv-copy-note" style="width:auto">안내문 복사</button>`;
       ['sv-new-id', 'sv-new-co', 'sv-new-memo'].forEach((id) => { el(id).value = ''; });
       el('sv-new-pw').value = genPassword();
+      el('sv-new-staff').value = '0'; el('sv-new-fee').value = won(PLAN.fee);
       renderCustomers();
     } catch (e) {
       alert(e.message || String(e));
@@ -200,7 +213,7 @@ const ServiceModule = (() => {
   }
 
   /** 두 번째 Firebase 앱으로 새 계정을 만들고, 그 계정 자격으로 계정 문서를 만든 뒤 나온다. */
-  async function createAccount({ username, company, password, fee }) {
+  async function createAccount({ username, company, password, fee, staffMax }) {
     const safeId = computeSafeId(username);
     const email = authEmailOf(safeId).toLowerCase();
     const app = firebase.initializeApp(FIREBASE_CONFIG, 'svc-create-' + Date.now());
@@ -218,7 +231,7 @@ const ServiceModule = (() => {
       const companyData = { id: genId(), company, ...defaultCompanyFields() };
       await fdb.collection('users').doc(safeId).set({
         displayId: username, companies: [companyData], activeCoIdx: 0, createdAt: new Date().toISOString(),
-        mustChangePw: true, svcBy: SELLER.name, svcFee: fee
+        mustChangePw: true, svcBy: SELLER.name, svcFee: fee, staffMax: staffMax || 0
       });
       await fdb.collection('emailIndex').doc(email).set({ safeId });
       await auth.signOut();
@@ -256,10 +269,10 @@ const ServiceModule = (() => {
     const active = list.filter((c) => c.status !== 'stopped');
     box.innerHTML = `
       <div style="font-size:12.5px;margin-bottom:6px">고객 계정 <b>${list.length}</b>곳 · 쓰는 중 ${active.length}곳 · 월 요금 합계 <b>${won(active.reduce((s, c) => s + rawNum(c.fee), 0))}원</b> (부가세 별도)</div>
-      <table class="sv-table"><thead><tr><th>회사</th><th>아이디</th><th>만든 날</th><th class="r">월 요금</th><th>메모</th><th>상태</th><th></th></tr></thead><tbody>
+      <table class="sv-table"><thead><tr><th>회사</th><th>아이디</th><th>만든 날</th><th class="r">월 요금</th><th>직원</th><th>메모</th><th>상태</th><th></th></tr></thead><tbody>
       ${list.map((c) => `<tr>
         <td>${escapeHtml(c.company || '')}</td><td>${escapeHtml(c.username || '')}</td><td>${escapeHtml(c.createdAt || '')}</td>
-        <td class="r">${won(c.fee)}</td><td>${escapeHtml(c.memo || '')}</td>
+        <td class="r">${won(c.fee)}</td><td>${rawNum(c.staffMax) ? rawNum(c.staffMax) + '명' : '—'}</td><td>${escapeHtml(c.memo || '')}</td>
         <td>${c.status === 'stopped' ? `<span class="badge">해지 ${escapeHtml(c.stoppedAt || '')}</span>` : '<span class="badge badge-blue">쓰는 중</span>'}</td>
         <td><button type="button" data-sv="${c.status === 'stopped' ? 'resume' : 'stop'}" data-id="${escapeHtml(c.id)}" style="width:auto">${c.status === 'stopped' ? '다시 쓰는 중으로' : '해지 표시'}</button></td>
       </tr>`).join('')}</tbody></table>
@@ -343,7 +356,8 @@ const ServiceModule = (() => {
       <h4>1. 서비스</h4>
       <p>iERP 는 거래처·품목·매출·매입·재고·견적서·발주서를 인터넷으로 관리하는 프로그램입니다. 회계 장부 작성과 세금 신고를 대신하지 않습니다.</p>
       <h4>2. 요금</h4>
-      <ul><li>월 ${won(PLAN.fee)}원(부가세 별도)이며, 회사 계정 하나 기준입니다. 계정을 만든 날부터 ${PLAN.freeDays}일은 무료입니다.</li>
+      <ul><li>기본은 월 ${won(PLAN.fee)}원(부가세 별도)이며, 회사 계정 하나 기준입니다. 계정을 만든 날부터 ${PLAN.freeDays}일은 무료입니다.</li>
+      <li>직원 계정을 쓰는 요금제는 월 ${won(PLAN.staffFee)}원(부가세 별도)이며 직원 ${PLAN.staffIncluded}명까지 포함합니다. 그보다 많으면 1명당 월 5,000원입니다.</li>
       <li>요금은 매월 세금계산서를 발행해 청구합니다. 따로 정한 요금이 있으면 그 요금을 따릅니다.</li>
       <li>요금을 바꿀 때는 30일 전에 알려 드립니다.</li></ul>
       <h4>3. 자료의 주인</h4>

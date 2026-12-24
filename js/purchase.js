@@ -395,6 +395,7 @@ const PurchaseModule = (() => {
     editingIds = group.map((r) => r.id);
 
     document.getElementById('pu-panel-title').textContent = '매입 수정';
+    AuditLog.showLast('pu-panel-title', row);
     const badge = document.getElementById('pu-docno-badge');
     if (row.docNo) { badge.textContent = row.docNo; badge.style.display = ''; }
     else badge.style.display = 'none';
@@ -457,7 +458,7 @@ const PurchaseModule = (() => {
         qty: r.qty, unitPrice: r.price,
         remainingQty: r.qty,
         subtotal: r.subtotal, vat: r.vat, total: r.total,
-        invNo, memo
+        invNo, memo, ...AuditLog.stamp()
       };
       ops.push({ type: 'set', path: path(), id, data });
       addedRows.push({ id, ...data });
@@ -474,6 +475,8 @@ const PurchaseModule = (() => {
       lastReceipt = { date, purchaseDocNo: docNo,
         lines: itemRows.filter((r) => r.orderLine && r.qty > 0).map((r) => ({ lid: r.orderLine, qty: r.qty })) };
     }
+    AuditLog.add({ kind: '매입', action: removedIds.length ? '수정' : '등록', docNo, party: vendor ? vendor.name : '', date,
+      total: itemRows.reduce((s, r) => s + rawNum(r.total), 0), lines: itemRows.length });
     await applyAndRecalc(removedIds, addedRows, removedProductIds.concat(addedRows.map((r) => r.productId)));
     return true;
   }
@@ -517,6 +520,12 @@ const PurchaseModule = (() => {
       : '');
   }
 
+  function logDeleted(group) {
+    if (!group || !group.length) return;
+    AuditLog.add({ kind: '매입', action: '삭제', docNo: group[0].docNo || '', party: group[0].vendor, date: group[0].date,
+      total: group.reduce((s, r) => s + rawNum(r.total), 0), lines: group.length, snap: AuditLog.snapRows(group) });
+  }
+
   async function deleteRows(rows) {
     await batchWrite(rows.map((r) => ({ type: 'delete', path: path(), id: r.id })));
     await applyAndRecalc(rows.map((r) => r.id), [], rows.map((r) => r.productId));
@@ -527,8 +536,10 @@ const PurchaseModule = (() => {
     if (!row) return;
     const group = row.docNo ? cache.filter((r) => r.docNo === row.docNo) : [row];
     const label = row.docNo ? `전표 ${row.docNo}(품목 ${group.length}개)` : '이 매입 내역';
+    if (!Perm.guardDelete()) return;
     if (!confirm(deleteConfirmText(label, group))) return;
     await deleteRows(group);
+    logDeleted(group);
   }
 
   /** 전표 키(전표No. 또는 옛 낱개 레코드의 id) 하나를 실제 문서 묶음으로
@@ -546,9 +557,11 @@ const PurchaseModule = (() => {
     if (!selectedKeys.length) return;
     const allRows = selectedKeys.flatMap(resolveGroupByKey);
     if (!allRows.length) return;
+    if (!Perm.guardDelete()) return;
     if (!confirm(deleteConfirmText(`선택한 ${selectedKeys.length}건(품목 ${allRows.length}줄)`, allRows))) return;
     try {
       await deleteRows(allRows);
+      selectedKeys.forEach((key) => { const g = allRows.filter((r) => r.docNo === key); logDeleted(g.length ? g : allRows.filter((r) => r.id === key)); });
     } catch (err) {
       alert('삭제 중 오류가 발생했습니다: ' + err.message);
       console.error('[일괄삭제 실패]', err);

@@ -29,7 +29,7 @@ let companies = [];          // 이 계정이 관리하는 회사 목록
 let activeCoIdx = 0;
 // 서비스 운영(service.js): operator = 고객 계정을 만들어 주는 운영자, mustChangePw = 임시 비밀번호 상태,
 // agreedAt = 이용 조건에 동의한 때, customers = 운영자가 만든 고객 계정 목록(운영자 계정에만 있음)
-let svc = { operator: false, mustChangePw: false, agreedAt: '', customers: [] };
+let svc = { operator: false, mustChangePw: false, agreedAt: '', customers: [], staffMax: 0 };
 let navPos = 'left';         // 메뉴 위치: 'left'(왼쪽) | 'top'(위쪽) — 이 계정의 모든 기기 공통
 let hiddenMenus = [];        // 이 계정이 꺼 둔 메뉴 id (모든 기기 공통)
 
@@ -59,15 +59,54 @@ function defaultCompanyFields() {
   };
 }
 
-function applyUserDoc(safeId, data) {
-  currentUser = { id: data.displayId || safeId, safeId };
-  companies = data.companies || [];
-  activeCoIdx = data.activeCoIdx || 0;
+/**
+ * 계정 문서를 화면 상태로 옮긴다.
+ * 직원 계정이면 ctx 가 온다: currentUser.safeId 는 "장부가 있는 곳"(= 회사 주인의 safeId)이
+ * 되고, 내 계정 문서는 currentUser.selfSafeId 다. 장부 경로를 만드는 모든 모듈이
+ * currentUser.safeId 를 쓰므로, 직원도 같은 코드로 주인의 장부를 연다.
+ * @param {{ownerSafeId:string, ownerDoc:object, staff:object}=} ctx
+ */
+function applyUserDoc(safeId, data, ctx) {
+  if (ctx) {
+    currentUser = { id: data.displayId || safeId, safeId: ctx.ownerSafeId, selfSafeId: safeId,
+      staff: { role: ctx.staff.role === 'viewer' ? 'viewer' : 'editor', name: ctx.staff.name || data.displayId || '',
+        hideCost: ctx.staff.hideCost === true, canDelete: ctx.staff.canDelete === true } };
+    companies = ctx.ownerDoc.companies || [];
+    activeCoIdx = Math.min(Math.max(0, data.activeCoIdx || 0), Math.max(0, companies.length - 1));
+  } else {
+    currentUser = { id: data.displayId || safeId, safeId, selfSafeId: safeId, staff: null };
+    companies = data.companies || [];
+    activeCoIdx = data.activeCoIdx || 0;
+  }
   hiddenMenus = Array.isArray(data.hiddenMenus) ? data.hiddenMenus.slice() : [];
   navPos = data.navPos === 'top' ? 'top' : 'left';
   svc = { operator: data.operator === true, mustChangePw: data.mustChangePw === true, agreedAt: data.agreedAt || '',
-    customers: Array.isArray(data.svcCustomers) ? data.svcCustomers.slice() : [] };
+    customers: Array.isArray(data.svcCustomers) ? data.svcCustomers.slice() : [],
+    staffMax: Number(data.staffMax) || 0 }; // 만들 수 있는 직원 수 (요금제)
 }
+
+/**
+ * 로그인한 계정을 화면 상태로 올린다. 직원 계정(memberOf 가 있음)이면 회사 주인의
+ * 계정 문서와 내 직원 줄을 읽어 온다 — 사용 중지됐거나 명단에서 빠졌으면 여기서 막힌다.
+ */
+async function loadAccount(safeId, userDoc) {
+  if (!userDoc.memberOf) { applyUserDoc(safeId, userDoc); return; }
+  const stopped = () => new Error('사용이 중지된 계정입니다. 회사 대표에게 문의해 주세요');
+  let staff, ownerDoc;
+  try {
+    staff = await getDocOnce(`users/${userDoc.memberOf}/staff`, authEmailOf(safeId).toLowerCase());
+    if (!staff || staff.active !== true) throw stopped();
+    ownerDoc = await getDocOnce('users', userDoc.memberOf);
+  } catch (e) {
+    if (e.code === 'permission-denied') throw stopped();
+    throw e;
+  }
+  if (!ownerDoc) throw stopped();
+  applyUserDoc(safeId, userDoc, { ownerSafeId: userDoc.memberOf, ownerDoc, staff });
+}
+
+/** 내 계정 문서의 id — 직원이면 직원 자신의 문서(주인 문서가 아님). */
+function selfId() { return currentUser.selfSafeId || currentUser.safeId; }
 
 // ── 초기화 / 자동 복원 ──────────────────────────────────────
 
@@ -93,7 +132,8 @@ function initAuth() {
               await authInstance.signOut();
             } else {
               if (!idx) await setDoc('emailIndex', emailLower, { safeId }); // 색인이 없던 경우 지금 채워둠
-              applyUserDoc(safeId, userDoc);
+              try { await loadAccount(safeId, userDoc); }
+              catch (e) { currentUser = null; await authInstance.signOut(); } // 사용 중지된 직원 등
             }
           }
         }
@@ -198,7 +238,13 @@ async function doLogin({ username, password, keepLoggedIn }) {
     if (!userDoc) throw new Error('아이디가 존재하지 않습니다');
 
     await setDoc('emailIndex', email.toLowerCase(), { safeId }); // 로그인마다 색인 최신화
-    applyUserDoc(safeId, userDoc);
+    try {
+      await loadAccount(safeId, userDoc);
+    } catch (e) {
+      currentUser = null;
+      try { await authInstance.signOut(); } catch (e2) { /* 무시 */ }
+      throw e;
+    }
     return currentUser;
   } finally {
     manualLoginInProgress = false;
@@ -232,12 +278,14 @@ async function doLogout() {
   companies = [];
   activeCoIdx = 0;
   hiddenMenus = [];
-  svc = { operator: false, mustChangePw: false, agreedAt: '', customers: [] };
+  svc = { operator: false, mustChangePw: false, agreedAt: '', customers: [], staffMax: 0 };
 }
 
 /** 회사 목록/현재 선택 회사를 Firestore에 저장합니다. */
 async function saveUserMeta() {
   if (!currentUser) return;
+  // 직원은 회사 목록(주인의 것)을 고칠 수 없다 — 내가 보던 회사만 내 문서에 기억한다
+  if (currentUser.staff) { await updateDoc('users', selfId(), { activeCoIdx }); return; }
   await updateDoc('users', currentUser.safeId, { companies, activeCoIdx });
 }
 
@@ -258,14 +306,14 @@ window.doLogout = doLogout;
 async function saveHiddenMenus(ids) {
   hiddenMenus = ids.slice();
   if (!currentUser) return;
-  await updateDoc('users', currentUser.safeId, { hiddenMenus });
+  await updateDoc('users', selfId(), { hiddenMenus });
 }
 function getHiddenMenus() { return hiddenMenus.slice(); }
 /** 메뉴 위치(계정 공통)를 저장합니다. */
 async function saveNavPos(pos) {
   navPos = pos === 'top' ? 'top' : 'left';
   if (!currentUser) return;
-  await updateDoc('users', currentUser.safeId, { navPos });
+  await updateDoc('users', selfId(), { navPos });
 }
 function getNavPos() { return navPos; }
 
@@ -277,8 +325,9 @@ async function saveSvcState(patch) {
   if ('mustChangePw' in patch) { svc.mustChangePw = !!patch.mustChangePw; doc.mustChangePw = svc.mustChangePw; }
   if ('agreedAt' in patch) { svc.agreedAt = patch.agreedAt; doc.agreedAt = svc.agreedAt; }
   if ('customers' in patch) { svc.customers = patch.customers.slice(); doc.svcCustomers = svc.customers; }
+  if ('staffMax' in patch) { svc.staffMax = Number(patch.staffMax) || 0; doc.staffMax = svc.staffMax; }
   if (!currentUser) return;
-  await updateDoc('users', currentUser.safeId, doc);
+  await updateDoc('users', selfId(), doc);
 }
 
 window.saveUserMeta = saveUserMeta;

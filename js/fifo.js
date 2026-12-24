@@ -287,6 +287,7 @@ const FifoEngine = (() => {
    */
   async function commitTransaction({ releaseSaleIds = [], products = [], build }) {
     const sp = salesPath(), pp = purchasesPath(), prp = productsPath();
+    assertWritable(sp);
     const purchaseCache = PurchaseModule.getCache();
     const productCache = ProductsModule.getCache();
 

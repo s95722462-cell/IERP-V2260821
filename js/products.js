@@ -172,8 +172,10 @@ const ProductsModule = (() => {
       unit: document.getElementById('pr-unit').value,
       initStock: rawNum(document.getElementById('pr-initstock').value),
       safeStock: rawNum(document.getElementById('pr-safestock').value),
-      memo: document.getElementById('pr-memo').value
+      memo: document.getElementById('pr-memo').value,
+      ...AuditLog.stamp()
     };
+    AuditLog.add({ kind: '품목', action: editingId ? '수정' : '등록', party: name + (data.spec ? ' ' + data.spec : '') });
     if (editingId) {
       await updateDoc(path(), editingId, data);
     } else {
@@ -224,8 +226,12 @@ const ProductsModule = (() => {
   }
 
   async function remove(id) {
+    if (!Perm.guardDelete()) return;
     if (!confirm('이 품목을 삭제하시겠습니까?')) return;
+    const gone = cache.find((r) => r.id === id) || {};
     await deleteDoc(path(), id);
+    AuditLog.add({ kind: '품목', action: '삭제', party: (gone.name || '') + (gone.spec ? ' ' + gone.spec : ''),
+      snap: [{ item: gone.name || '', spec: gone.spec || '', qty: gone.initStock, unitPrice: gone.price }] });
     showToast('품목을 삭제했습니다');
   }
 
@@ -361,6 +367,7 @@ const ProductsModule = (() => {
    * 안 됩니다.
    */
   async function deleteAllProducts() {
+    if (!Perm.guardDelete()) return;
     const company = companies[activeCoIdx];
     const companyName = company ? company.company : '';
     const typed = prompt(

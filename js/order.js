@@ -599,7 +599,8 @@ const OrderModule = (() => {
       items, ...sumOf(items, kind, cur),
       pay: v('po-pay'), trade: os ? v('po-trade') : '', ship: os ? v('po-ship') : '',
       due: os ? '' : v('po-due'), place: v('po-place'), notes: os ? '' : v('po-notes'),
-      receipts: prev ? (prev.receipts || []) : [], status: statusOf(items)
+      receipts: prev ? (prev.receipts || []) : [], status: statusOf(items),
+      ...AuditLog.stamp()
     };
     const id = editingId || genId();
     try {
@@ -610,6 +611,7 @@ const OrderModule = (() => {
       return false;
     }
     lastSaved = { id, ...data };
+    AuditLog.add({ kind: '발주서', action: editingId ? '수정' : '등록', docNo, party: data.vendor, date, total: data.total, cur, lines: items.length });
     return true;
   }
 
@@ -627,9 +629,12 @@ const OrderModule = (() => {
     const o = cache.find((r) => r.id === id);
     if (!o) return;
     const got = (o.receipts || []).length;
+    if (!Perm.guardDelete()) return;
     if (!confirm(`발주서 ${o.docNo || ''}(${o.vendor || ''})을(를) 삭제하시겠습니까?`
       + (got ? `\n\n입고를 ${got}번 잡은 발주서입니다. 이미 저장한 매입 전표는 지워지지 않고 그대로 남습니다.` : ''))) return;
     await deleteDoc(path(), id);
+    AuditLog.add({ kind: '발주서', action: '삭제', docNo: o.docNo || '', party: o.vendor, date: o.date, total: o.total, cur: o.cur,
+      lines: (o.items || []).length, snap: AuditLog.snapRows((o.items || []).map((it) => ({ ...it, total: rawNum(it.qty) * rawNum(it.unitPrice) }))) });
     if (openDetailId === id) hideDetail();
   }
 
@@ -663,7 +668,7 @@ const OrderModule = (() => {
         <button type="button" data-undo="${escapeHtml(r.rid)}" style="width:auto;margin-left:6px" title="이 입고 기록만 발주서에서 뺍니다. 매입 전표는 매입관리에서 따로 지워야 합니다.">기록 빼기</button></div>`;
     }).join('');
     p.innerHTML = `
-      <div class="card-title" style="display:flex">발주서 ${escapeHtml(o.docNo || '')} 상세
+      <div class="card-title" style="display:flex">발주서 ${escapeHtml(o.docNo || '')} 상세${AuditLog.lastHtml(o)}
         <span style="margin-left:8px">${statusBadge(o.status)}</span>
         <button id="po-detail-close" style="margin-left:auto">✕ 닫기</button>
       </div>

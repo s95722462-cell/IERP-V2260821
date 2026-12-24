@@ -40,7 +40,7 @@ const StockModule = (() => {
         { key: 'inQty', label: '입고(매입)', align: 'right' },
         { key: 'outQty', label: '출고(매출)', align: 'right' },
         { key: 'current', label: '현재고', align: 'right', render: renderCurrent },
-        { key: 'stockValue', label: '재고금액', align: 'right', render: (v) => '₩' + fmtNum(Math.round(rawNum(v))) },
+        { key: 'stockValue', label: '재고금액', align: 'right', render: (v) => (Perm.hideCost() ? '—' : '₩' + fmtNum(Math.round(rawNum(v)))) },
         { key: 'safeStock', label: '안전재고', align: 'right' },
         { key: 'status', label: '상태', render: renderStatus }
       ],
@@ -94,7 +94,7 @@ const StockModule = (() => {
       <div class="kpi"><div class="kpi-label">전체 품목</div><div class="kpi-val">${total}개</div></div>
       <div class="kpi"><div class="kpi-label">재고 부족</div><div class="kpi-val" style="color:var(--amber)">${low}개</div></div>
       <div class="kpi"><div class="kpi-label">재고 없음</div><div class="kpi-val" style="color:var(--red)">${empty}개</div></div>
-      <div class="kpi"><div class="kpi-label">전체 재고금액</div><div class="kpi-val" style="color:var(--green)">₩${Math.round(totalValue).toLocaleString()}</div></div>
+      ${Perm.hideCost() ? '' : `<div class="kpi"><div class="kpi-label">전체 재고금액</div><div class="kpi-val" style="color:var(--green)">₩${Math.round(totalValue).toLocaleString()}</div></div>`}
     `;
   }
 

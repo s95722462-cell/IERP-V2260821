@@ -5,25 +5,48 @@
 // 1.0과의 차이: 레거시 평문 계정이 없으므로(처음부터 Firebase Auth로만
 // 가입) "인증 전에도 예외적으로 읽기를 허용"하는 조건이 필요 없어졌다.
 // 그만큼 규칙이 더 단순하고 안전하다.
+//
+// 직원 계정(staff.js): 회사 주인(대표)이 users/{주인}/staff/{직원 이메일} 문서를
+// 만들어 두면, 그 이메일로 로그인한 사람이 그 주인의 장부를 같이 쓴다.
+//   active  : false 면 바로 막힌다 (퇴사)
+//   role    : 'editor'(담당자 — 읽기·쓰기) | 'viewer'(보기 전용 — 읽기만)
+// 직원 문서는 주인만 만들고 고칠 수 있다 — 직원이 자기 권한을 올릴 수 없다.
+// 이 규칙을 고치면 e2e/rules-emu.check.js (npm run test:rules)를 반드시 돌린다.
 // ══════════════════════════════════════════════════════════════
 
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function signedIn() { return request.auth != null; }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function isOwner(safeId) { return signedIn() && myEmail() == (safeId + '@ierp.local').lower(); }
+    function staffRef(safeId) { return /databases/$(database)/documents/users/$(safeId)/staff/$(myEmail()); }
+    function isStaff(safeId) {
+      return signedIn() && exists(staffRef(safeId)) && get(staffRef(safeId)).data.active == true;
+    }
+    function isEditor(safeId) { return isStaff(safeId) && get(staffRef(safeId)).data.role == 'editor'; }
+
     match /users/{safeId} {
       // 존재하지 않는 문서 조회는 항상 허용 (회원가입 시 아이디 중복 확인용 —
-      // 노출되는 데이터가 없으므로 안전)
-      allow get: if resource == null
-        || (request.auth != null
-            && request.auth.token.email.lower() == (safeId + '@ierp.local').lower());
+      // 노출되는 데이터가 없으므로 안전). 직원은 회사 목록을 보려고 주인 문서를 읽는다.
+      allow get: if resource == null || isOwner(safeId) || isStaff(safeId);
 
-      allow create, update, delete: if request.auth != null
-        && request.auth.token.email.lower() == (safeId + '@ierp.local').lower();
+      allow create, update, delete: if isOwner(safeId);
 
+      // 직원 명단 — 주인만 관리한다. 직원은 자기 줄만 읽는다(내 권한 확인용).
+      match /staff/{email} {
+        allow read, write: if isOwner(safeId);
+        allow get: if signedIn() && myEmail() == email;
+      }
+
+      // 장부. meta(도장·로고)는 주인만 고친다. logs(수정 기록)는 한 번 쓰면
+      // 직원은 고치거나 지울 수 없다.
       match /companies/{companyId}/{collection}/{docId} {
-        allow read, write: if request.auth != null
-          && request.auth.token.email.lower() == (safeId + '@ierp.local').lower();
+        allow read: if isOwner(safeId) || isStaff(safeId);
+        allow create: if isOwner(safeId) || (isEditor(safeId) && collection != 'meta');
+        allow update, delete: if isOwner(safeId)
+          || (isEditor(safeId) && collection != 'meta' && collection != 'logs');
       }
     }
 

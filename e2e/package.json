@@ -4,9 +4,12 @@
   "description": "iERP 2.0 E2E tests — runs the app against an in-memory Firebase mock (never touches the real project)",
   "scripts": {
     "test": "playwright test",
-    "install-browser": "playwright install chromium"
+    "install-browser": "playwright install chromium",
+    "test:rules": "cd .. && firebase emulators:exec --only firestore --project demo-ierp \"node --test e2e/rules-emu.check.js\""
   },
   "devDependencies": {
-    "@playwright/test": "1.63.0"
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "@playwright/test": "1.63.0",
+    "firebase": "^12.19.0"
   }
 }

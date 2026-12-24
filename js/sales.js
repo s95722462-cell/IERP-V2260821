@@ -567,6 +567,7 @@ const SalesModule = (() => {
     editingIds = group.map((r) => r.id);
 
     document.getElementById('sl-panel-title').textContent = '매출 수정';
+    AuditLog.showLast('sl-panel-title', row);
     const badge = document.getElementById('sl-docno-badge');
     if (row.docNo) { badge.textContent = row.docNo; badge.style.display = ''; }
     else badge.style.display = 'none';
@@ -640,7 +641,7 @@ const SalesModule = (() => {
           qty: r.qty, unitPrice: r.price,
           subtotal: r.subtotal, vat: r.vat, total: r.total,
           isReturn: r.isReturn,
-          invNo, memo
+          invNo, memo, ...AuditLog.stamp()
         };
 
         // 등록된 품목과 정확히 매칭되면 FIFO로 매출원가를 계산해 같이
@@ -671,6 +672,8 @@ const SalesModule = (() => {
         products: lines.filter((l) => l.product).map((l) => ({ id: l.product.id, allLots: l.r.qty < 0 })),
         build
       });
+      AuditLog.add({ kind: '매출', action: editingIds.length ? '수정' : '등록', docNo, party: buyer.name, date,
+        total: itemRows.reduce((s, r) => s + rawNum(r.total), 0), lines: itemRows.length });
       return true;
     } catch (err) {
       alert('저장 중 오류가 발생했습니다: ' + err.message);
@@ -679,15 +682,29 @@ const SalesModule = (() => {
     }
   }
 
+  /** 지운 전표를 수정 기록에 남긴다 (무엇이 지워졌는지 줄 내용까지). */
+  function logDeleted(group) {
+    if (!group || !group.length) return;
+    AuditLog.add({ kind: '매출', action: '삭제', docNo: group[0].docNo || '', party: group[0].buyer, date: group[0].date,
+      total: group.reduce((s, r) => s + rawNum(r.total), 0), lines: group.length, snap: AuditLog.snapRows(group) });
+  }
+  /** 이미 캐시에서 사라졌을 수 있으므로, 지우기 전에 모아 둔 줄에서 전표별로 다시 묶는다. */
+  const resolveGroupByKeyFrom = (rows) => (key) => {
+    const byDoc = rows.filter((r) => r.docNo === key);
+    return byDoc.length ? byDoc : rows.filter((r) => r.id === key);
+  };
+
   /** 전표번호가 있으면 그 전표 전체(품목 여러 줄)를, 없으면(옛 데이터) 그 한 줄만 삭제한다. */
   async function remove(id) {
     const row = cache.find((r) => r.id === id);
     if (!row) return;
     const group = row.docNo ? cache.filter((r) => r.docNo === row.docNo) : [row];
     const label = row.docNo ? `전표 ${row.docNo}(품목 ${group.length}개)` : '이 매출 내역';
+    if (!Perm.guardDelete()) return;
     if (!confirm(`${label}을(를) 삭제하시겠습니까?`)) return;
     try {
       await deleteRowsReleasingFifo(group);
+      logDeleted(group);
     } catch (err) {
       alert('삭제 중 오류가 발생했습니다: ' + err.message);
       console.error('[삭제 실패]', err);
@@ -730,9 +747,11 @@ const SalesModule = (() => {
     if (!selectedKeys.length) return;
     const allRows = selectedKeys.flatMap(resolveGroupByKey);
     if (!allRows.length) return;
+    if (!Perm.guardDelete()) return;
     if (!confirm(`선택한 ${selectedKeys.length}건(품목 ${allRows.length}줄)을 삭제하시겠습니까?`)) return;
     try {
       await deleteRowsReleasingFifo(allRows);
+      selectedKeys.map(resolveGroupByKeyFrom(allRows)).forEach(logDeleted);
     } catch (err) {
       alert('삭제 중 오류가 발생했습니다: ' + err.message);
       console.error('[일괄삭제 실패]', err);

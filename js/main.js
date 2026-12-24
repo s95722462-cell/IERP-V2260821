@@ -72,7 +72,7 @@ window.setNavPos = setNavPos;
 
 const ALL_MODULES = [
   CustomersModule, ProductsModule, SalesModule, PurchaseModule,
-  QuoteModule, OrderModule, StockModule, DailyModule, DashboardModule, SettingsModule, DataImportModule, AiDrafts, ServiceModule
+  QuoteModule, OrderModule, StockModule, DailyModule, DashboardModule, SettingsModule, DataImportModule, AiDrafts, ServiceModule, StaffModule
 ];
 
 function initApp() {
@@ -145,6 +145,7 @@ function initApp() {
  * 연결은 이미 되어 있게 하기 위함.
  */
 function afterLoginSuccess() {
+  StaffModule.onLogin(); // 직원이면 권한부터 화면에 입힌다 (메뉴·단추 가리기)
   restartAllListeners();
   LayoutShell.setHiddenMenus(getHiddenMenus());
   LayoutShell.setNavPos(getNavPos());
@@ -153,6 +154,8 @@ function afterLoginSuccess() {
   LayoutShell.renderCompanyTabs(companies, activeCoIdx);
   SettingsModule.renderCompanyList();
   ServiceModule.onLogin(); // 운영자 화면 · 첫 로그인(비밀번호 바꾸기 + 이용 조건 동의)
+  // 원가를 가린 직원은 대시보드(이익이 보임) 대신 매출관리에서 시작한다
+  if (Perm.hideCost()) LayoutShell.navigate('sales');
 
   // 재연결 감시는 항상 하나만 돌게 한다 — 예전엔 로그아웃→로그인을 반복할
   // 때마다 감시 타이머가 하나씩 더 쌓였다.

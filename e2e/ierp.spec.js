@@ -2601,3 +2601,156 @@ test('비밀번호 보기: 눈 모양을 누르면 글자가 보이고, 로그�
   await page.locator('.pw-eye-wrap:has(#st-newpw) .pw-eye').click();
   await expect(page.locator('#st-newpw')).toHaveAttribute('type', 'text');
 });
+
+// ── 직원 계정 · 권한 · 수정 기록 (staff.js, firestore.rules) ──
+async function loginAs(page, id, pw) {
+  await page.fill('#ls-login-id', id);
+  await page.fill('#ls-login-pw', pw);
+  await page.click('#ls-login-btn');
+}
+async function firstLogin(page, newPw) {
+  await expect(page.locator('#sv-first-bg')).toBeVisible();
+  await page.fill('#sv-first-pw', newPw);
+  await page.fill('#sv-first-pw2', newPw);
+  await page.check('#sv-first-agree');
+  await page.click('#sv-first-save');
+  // 창이 닫히거나 오류 문구가 뜰 때까지 기다린다 — 오류면 그 문구가 실패 이유로 보이게
+  const err = await page.waitForFunction(() => {
+    if (!document.getElementById('sv-first-bg')) return 'closed';
+    return document.getElementById('sv-first-err').textContent || false;
+  }, null, { timeout: 15000 });
+  expect(await err.jsonValue()).toBe('closed');
+}
+async function makeStaff(page, { id, name, role, hideCost, canDelete }) {
+  const pw = await page.inputValue('#sf-new-pw');
+  await page.fill('#sf-new-id', id);
+  await page.fill('#sf-new-name', name);
+  await page.selectOption('#sf-new-role', role);
+  await page.setChecked('#sf-new-hidecost', !!hideCost);
+  await page.setChecked('#sf-new-candelete', !!canDelete);
+  await page.click('#sf-create');
+  await expect(page.locator('#sf-note')).toContainText('아이디: ' + id);
+  await expect(page.locator('#sf-note')).toContainText('임시 비밀번호: ' + pw);
+  return pw;
+}
+// 화면을 거치지 않고 서버(규칙)에 바로 써 본다 — 화면이 막아 주지 않아도 막히는지 보려고
+const rawWrite = (page, path, id, data) => page.evaluate(async ([p, i, d]) => {
+  try { await firebase.firestore().collection(p).doc(i).set(d); return 'ok'; } catch (e) { return e.code; }
+}, [path, id, data]);
+const rawList = (page, path) => page.evaluate(async (p) => {
+  try { return (await firebase.firestore().collection(p).get()).size; } catch (e) { return e.code; }
+}, path);
+
+test('직원 계정: 담당자는 같은 장부를 쓰고 기록이 남으며, 보기 전용·사용 중지·다른 회사는 서버에서 막힌다', async ({ page }) => {
+  test.setTimeout(120000);
+  const dialogs = await boot(page);
+  await addCustomer(page, '유니테크');
+  await addProduct(page, { name: 'MR-J4', spec: '70B', price: 300000, init: 10 });
+  await addSale(page, { buyer: '유니테크', date: today(), item: 'MR-J4', qty: 1, price: 350000 });
+  const ownerId = await page.evaluate(() => getAuthState().currentUser.safeId);
+  const coId = await page.evaluate(() => curCompanyId());
+  const base = `users/${ownerId}/companies/${coId}`;
+
+  // 기본 요금제에는 직원 기능이 없다 → 요금제를 바꾸면 열린다
+  await nav(page, 'settings');
+  await expect(page.locator('#sf-locked')).toContainText('월 50,000원 요금제');
+  await expect(page.locator('#sf-body')).toBeHidden();
+  await page.evaluate(async () => { await saveSvcState({ staffMax: 2 }); StaffModule.onLogin(); });
+  await expect(page.locator('#sf-body')).toBeVisible();
+
+  const kimPw = await makeStaff(page, { id: 'kim', name: '김담당', role: 'editor', hideCost: true, canDelete: false });
+  const leePw = await makeStaff(page, { id: 'lee', name: '이조회', role: 'viewer' });
+  await expect(page.locator('#sf-count')).toHaveText('(쓰는 중 2명 / 2명까지)');
+  expect(await page.evaluate(() => getAuthState().currentUser.id)).toBe('tester');     // 내 로그인은 그대로
+  // 요금제 인원을 넘겨서는 못 만든다
+  await page.fill('#sf-new-id', 'park'); await page.fill('#sf-new-name', '박');
+  await page.click('#sf-create');
+  expect(dialogs.some((d) => d.includes('직원은 2명까지'))).toBe(true);
+  const staffDocs = await page.evaluate((p) => window.__mockFb.dump(p), `users/${ownerId}/staff`);
+  expect(staffDocs.map((s) => [s.username, s.role, s.hideCost, s.canDelete, s.active]).sort()).toEqual(
+    [['kim', 'editor', true, false, true], ['lee', 'viewer', false, false, true]]);
+  const kimDoc = (await page.evaluate(() => window.__mockFb.dump('users'))).find((u) => u.displayId === 'kim');
+  expect([kimDoc.memberOf, kimDoc.mustChangePw, kimDoc.companies]).toEqual([ownerId, true, undefined]);
+
+  // ── 담당자(원가 가림, 삭제 불가) ──
+  await page.click('#ls-logout-btn');
+  await loginAs(page, 'kim', kimPw);
+  await firstLogin(page, 'kim-pass-2026');
+  await expect(page.locator('#ls-company-tabs')).toContainText('테스트상사');            // 대표의 회사를 본다
+  await expect(page.locator('.ls-menu-item[data-panel="sales"]')).toHaveClass(/active/);  // 대시보드 대신 매출에서 시작
+  for (const m of ['purchase', 'order', 'dashboard', 'daily', 'dataimport']) await expect(page.locator(`.ls-menu-item[data-panel="${m}"]`)).toBeHidden();
+  await expect(page.locator('#panel-sales')).toContainText('유니테크');    // 대표가 넣은 매출이 보인다
+  await addSale(page, { buyer: '유니테크', date: today(), item: 'MR-J4', qty: 2, price: 360000 });
+  const sales = await page.evaluate((p) => window.__mockFb.dump(p), base + '/sales');
+  expect(sales.map((s) => [s.qty, s.uBy]).sort()).toEqual([[1, 'tester'], [2, '김담당']]);
+  await nav(page, 'stock');
+  await expect(page.locator('#panel-stock')).toContainText('MR-J4');
+  await expect(page.locator('#stock-kpis')).not.toContainText('재고금액');
+  await nav(page, 'customers');
+  await expect(page.locator('#panel-customers button[data-act="del"]').first()).toBeHidden();
+  expect(await page.evaluate(() => Perm.guardDelete())).toBe(false);
+  expect(dialogs.some((d) => d.includes('삭제 권한이 없습니다'))).toBe(true);
+  await nav(page, 'settings');
+  await expect(page.locator('#sf-card')).toBeHidden();
+  await expect(page.locator('#sf-log-card')).toBeHidden();
+  await expect(page.locator('#st-company-list')).toBeHidden();
+  await expect(page.locator('#st-newpw')).toBeVisible();                                  // 자기 비밀번호는 바꿀 수 있다
+  // 서버: 담당자도 직원 명단·대표 계정·도장은 못 고치고, 기록은 못 지운다
+  expect(await rawWrite(page, `users/${ownerId}/staff`, 'kim@x', { role: 'editor', active: true })).toBe('permission-denied');
+  expect(await rawWrite(page, 'users', ownerId, { companies: [] })).toBe('permission-denied');
+  expect(await rawWrite(page, base + '/meta', 'stamp', { dataUrl: 'x' })).toBe('permission-denied');
+  expect(await rawList(page, `users/${ownerId}/staff`)).toBe('permission-denied');
+  const logs1 = await page.evaluate((p) => window.__mockFb.dump(p), base + '/logs');
+  const kimLog = logs1.find((l) => l.by === '김담당');
+  expect([kimLog.kind, kimLog.action, kimLog.party, kimLog.total]).toEqual(['매출', '등록', '유니테크', 792000]);
+  expect(await page.evaluate(async ([p, i]) => { try { await firebase.firestore().collection(p).doc(i).delete(); return 'ok'; } catch (e) { return e.code; } },
+    [base + '/logs', kimLog.id])).toBe('permission-denied');
+
+  // ── 보기 전용 ──
+  await page.click('#ls-logout-btn');
+  await loginAs(page, 'lee', leePw);
+  await firstLogin(page, 'lee-pass-2026');
+  await nav(page, 'sales');
+  await expect(page.locator('#panel-sales')).toContainText('유니테크');
+  await expect(page.locator('#sl-add-btn')).toBeHidden();
+  await expect(page.locator('.ls-menu-item[data-panel="purchase"]')).toBeVisible();        // 원가를 가리지 않은 직원은 매입도 본다
+  expect(await page.evaluate(async (p) => { try { await setDoc(p, 'x1', { name: 'x' }); return 'ok'; } catch (e) { return e.message; } },
+    base + '/customers')).toBe('보기 전용 계정이라 저장할 수 없습니다');
+  expect(await rawWrite(page, base + '/customers', 'x1', { name: 'x' })).toBe('permission-denied');   // 화면을 건너뛰어도 서버가 막는다
+  expect(await rawWrite(page, base + '/logs', 'x1', { by: '가짜' })).toBe('permission-denied');
+
+  // ── 대표: 기록 보기, 사용 중지 ──
+  await page.click('#ls-logout-btn');
+  await loginAs(page, 'tester', 'secret123');
+  await expect(page.locator('#ls-app')).toBeVisible();
+  await nav(page, 'settings');
+  await page.click('#sf-log-load');
+  await expect(page.locator('#sf-log-list tbody tr').first()).toContainText('김담당');     // 새것부터
+  await expect(page.locator('#sf-log-list')).toContainText('792,000');
+  await page.selectOption('#sf-log-who', 'tester');
+  await expect(page.locator('#sf-log-list')).not.toContainText('김담당');
+  await expect(page.locator('#sf-log-list')).toContainText('거래처');
+  await page.locator('#sf-list tr[data-id] >> text=김담당').first().waitFor();
+  await page.locator('#sf-list tr', { hasText: '김담당' }).locator('button[data-sf="stop"]').click();
+  await expect(page.locator('#sf-list tr', { hasText: '김담당' })).toContainText('중지');
+  await expect(page.locator('#sf-count')).toHaveText('(쓰는 중 1명 / 2명까지)');
+  // 대표가 지우면 지운 내용이 기록에 남는다
+  await nav(page, 'customers');
+  await addCustomer(page, '지울거래처');
+  await page.locator('#panel-customers tr', { hasText: '지울거래처' }).locator('button[data-act="del"]').click();
+  await expect(page.locator('#panel-customers')).not.toContainText('지울거래처');
+  const logs2 = await page.evaluate((p) => window.__mockFb.dump(p), base + '/logs');
+  expect(logs2.filter((l) => l.action === '삭제').map((l) => [l.kind, l.party, l.by, l.snap[0].item])).toEqual([['거래처', '지울거래처', 'tester', '지울거래처']]);
+
+  await page.click('#ls-logout-btn');
+  await loginAs(page, 'kim', 'kim-pass-2026');
+  await expect(page.locator('#ls-login-err')).toContainText('사용이 중지된 계정입니다');
+  await expect(page.locator('#ls-login')).toBeVisible();
+  expect(await rawList(page, base + '/sales')).toBe('permission-denied');                  // 로그인 화면을 건너뛰어도 못 읽는다
+
+  // ── 다른 회사 사람 ──
+  await page.evaluate(async () => { await doRegister({ username: 'other', password: 'secret123', company: '남의회사' }); });
+  expect(await rawList(page, base + '/sales')).toBe('permission-denied');
+  expect(await rawWrite(page, base + '/sales', 'x', { qty: 1 })).toBe('permission-denied');
+  expect(await rawWrite(page, `users/${ownerId}/staff`, 'whoever@ierp.local', { role: 'editor', active: true })).toBe('permission-denied'); // 남의 회사 직원으로 자기를 넣을 수 없다
+});

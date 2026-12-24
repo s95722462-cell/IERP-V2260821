@@ -444,7 +444,8 @@ const QuoteModule = (() => {
       items, ...sumOf(items),
       due: el('qt-due').value.trim(), place: el('qt-place').value.trim(),
       pay: el('qt-pay').value.trim(), notes: el('qt-notes').value.trim(),
-      status: prev ? (prev.status || '') : '', orderedAt: prev ? (prev.orderedAt || '') : ''
+      status: prev ? (prev.status || '') : '', orderedAt: prev ? (prev.orderedAt || '') : '',
+      ...AuditLog.stamp()
     };
     const id = editingId || genId();
     try {
@@ -455,6 +456,7 @@ const QuoteModule = (() => {
       return false;
     }
     lastSaved = { id, ...data };
+    AuditLog.add({ kind: '견적서', action: editingId ? '수정' : '등록', docNo, party: data.buyer, date, total: data.total, lines: items.length });
     return true;
   }
 
@@ -472,8 +474,11 @@ const QuoteModule = (() => {
   async function remove(id) {
     const q = cache.find((r) => r.id === id);
     if (!q) return;
+    if (!Perm.guardDelete()) return;
     if (!confirm(`견적서 ${q.docNo || ''}(${q.buyer || ''})을(를) 삭제하시겠습니까?`)) return;
     await deleteDoc(path(), id);
+    AuditLog.add({ kind: '견적서', action: '삭제', docNo: q.docNo || '', party: q.buyer, date: q.date, total: q.total,
+      lines: (q.items || []).length, snap: AuditLog.snapRows((q.items || []).map((it) => ({ ...it, total: rawNum(it.qty) * rawNum(it.unitPrice) }))) });
     if (openDetailId === id) hideDetail();
   }
 
@@ -494,7 +499,7 @@ const QuoteModule = (() => {
     const terms = [['납기', q.due], ['납품장소', q.place], ['지불조건', q.pay], ['유효기간', q.validUntil], ['참고사항', q.notes]]
       .filter(([, v]) => v).map(([k, v]) => `<div><span style="color:var(--text2)">${k}</span> ${escapeHtml(v)}</div>`).join('');
     p.innerHTML = `
-      <div class="card-title" style="display:flex">견적서 ${escapeHtml(q.docNo || '')} 상세
+      <div class="card-title" style="display:flex">견적서 ${escapeHtml(q.docNo || '')} 상세${AuditLog.lastHtml(q)}
         ${q.status === 'ordered' ? `<span class="badge badge-blue" style="margin-left:8px">수주 ${escapeHtml(q.orderedAt || '')}</span>` : ''}
         <button id="qt-detail-close" style="margin-left:auto">✕ 닫기</button>
       </div>

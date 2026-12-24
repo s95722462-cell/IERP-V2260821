@@ -631,3 +631,27 @@ body.ai-open .ai-fab { display: none; }
 .pw-eye-wrap input { width: 100%; padding-right: 42px !important; }
 .pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 34px !important; height: 34px; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--text2); display: grid; place-items: center; border-radius: 8px; cursor: pointer; }
 .pw-eye:hover { background: var(--surface2); color: var(--text); }
+
+/* ───── 직원 계정 · 권한 (staff.js) ───── */
+/* 직원에게는 대표만 쓰는 설정 칸과 데이터 가져오기 메뉴를 가린다 */
+body.perm-staff .owner-only,
+body.perm-staff .ls-menu-item[data-panel="dataimport"],
+body.perm-staff [data-more="dataimport"] { display: none !important; }
+/* 원가·이익 가리기: 매입가·이익이 보이는 메뉴를 통째로 가린다 */
+body.perm-hide-cost .ls-menu-item[data-panel="purchase"], body.perm-hide-cost [data-more="purchase"],
+body.perm-hide-cost .ls-menu-item[data-panel="order"], body.perm-hide-cost [data-more="order"],
+body.perm-hide-cost .ls-menu-item[data-panel="dashboard"], body.perm-hide-cost [data-more="dashboard"],
+body.perm-hide-cost .ls-menu-item[data-panel="daily"], body.perm-hide-cost [data-more="daily"] { display: none !important; }
+/* 삭제 권한이 없으면 삭제 단추를 가린다 (눌러도 Perm.guardDelete 가 막는다) */
+body.perm-no-delete .te-bulk-del-btn,
+body.perm-no-delete button[data-act="del"],
+body.perm-no-delete [id$="-detail-delete"], body.perm-no-delete [id$="-detail-del"] { display: none !important; }
+/* 보기 전용: 새로 만드는 단추를 가린다 (저장은 db.js assertWritable 과 서버 규칙이 막는다) */
+body.perm-viewer #sl-add-btn, body.perm-viewer #pu-add-btn, body.perm-viewer #qt-add-btn,
+body.perm-viewer #po-add-btn, body.perm-viewer #po-add-os-btn, body.perm-viewer #cu-add-btn, body.perm-viewer #pr-add-btn,
+body.perm-viewer .eu-new-btn, body.perm-viewer .eu-fab, body.perm-viewer button[data-act="edit"] { display: none !important; }
+.al-last { margin-left: 10px; font-size: 12px; font-weight: 400; color: var(--text2); white-space: nowrap; }
+.sf-off td { color: var(--text3); }
+.sf-log-wrap { max-height: 460px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+.sf-log-wrap thead th { position: sticky; top: 0; background: var(--surface); }
+.sf-snap { background: var(--surface2); font-size: 12.5px; line-height: 1.7; color: var(--text2); }

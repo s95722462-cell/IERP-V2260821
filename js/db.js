@@ -54,7 +54,23 @@ function genId() {
  * @param {string} path - 예: `users/{safeId}/companies/{companyId}/customers`
  * @param {object} data
  */
+/**
+ * 보기 전용 직원 계정은 장부에 쓸 수 없다. 서버 규칙도 막지만, 알아듣기 쉬운 말로
+ * 먼저 알려 주려고 여기서 한 번 더 막는다. 내 계정 문서(비밀번호 변경 표시 등)는 쓸 수 있다.
+ * @param {string} path 컬렉션 경로
+ */
+function assertWritable(path) {
+  const st = typeof getAuthState === 'function' ? getAuthState().currentUser : null;
+  if (st && st.staff && st.staff.role === 'viewer' && String(path).startsWith(`users/${st.safeId}/`)) {
+    const e = new Error('보기 전용 계정이라 저장할 수 없습니다');
+    e.code = 'ierp/view-only';
+    throw e;
+  }
+}
+window.assertWritable = assertWritable;
+
 async function addDoc(path, data) {
+  assertWritable(path);
   return await db.collection(path).add({
     ...data,
     createdAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -69,16 +85,19 @@ async function addDoc(path, data) {
  * @param {boolean} merge - true면 기존 필드를 유지하며 병합
  */
 async function setDoc(path, id, data, merge = false) {
+  assertWritable(path);
   return await db.collection(path).doc(id).set(data, { merge });
 }
 
 /** 문서 일부 필드를 수정합니다. */
 async function updateDoc(path, id, data) {
+  assertWritable(path);
   return await db.collection(path).doc(id).update(data);
 }
 
 /** 문서를 삭제합니다. */
 async function deleteDoc(path, id) {
+  assertWritable(path);
   return await db.collection(path).doc(id).delete();
 }
 
@@ -104,6 +123,7 @@ const DELETE_FIELD = () => firebase.firestore.FieldValue.delete();
  * @returns {Promise<string>} 예: 'S20260821-01'
  */
 async function genDocNo(counterCollectionPath, prefix, dateOverride) {
+  assertWritable(counterCollectionPath);
   const today = (dateOverride || todayStr()).replace(/-/g, '');
   const counterId = prefix + today;
   const ref = db.collection(counterCollectionPath).doc(counterId);
@@ -145,6 +165,7 @@ async function genDocNo(counterCollectionPath, prefix, dateOverride) {
  * @param {{type:'set'|'delete', path:string, id:string, data?:object, merge?:boolean}[]} ops
  */
 async function batchWrite(ops) {
+  ops.forEach((op) => assertWritable(op.path));
   const CHUNK_SIZE = 400;
   for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
     const chunk = ops.slice(i, i + CHUNK_SIZE);
