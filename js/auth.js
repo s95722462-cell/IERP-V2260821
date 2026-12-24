@@ -70,7 +70,9 @@ function applyUserDoc(safeId, data, ctx) {
   if (ctx) {
     currentUser = { id: data.displayId || safeId, safeId: ctx.ownerSafeId, selfSafeId: safeId,
       staff: { role: ctx.staff.role === 'viewer' ? 'viewer' : 'editor', name: ctx.staff.name || data.displayId || '',
-        hideCost: ctx.staff.hideCost === true, canDelete: ctx.staff.canDelete === true } };
+        hideCost: ctx.staff.hideCost === true, canDelete: ctx.staff.canDelete === true,
+        // menus: 볼 수 있는 메뉴 id 목록(없으면 옛 방식 — hideCost 로 판단), hideValue: 재고금액 가리기
+        menus: Array.isArray(ctx.staff.menus) ? ctx.staff.menus.slice() : null, hideValue: ctx.staff.hideValue === true } };
     companies = ctx.ownerDoc.companies || [];
     activeCoIdx = Math.min(Math.max(0, data.activeCoIdx || 0), Math.max(0, companies.length - 1));
   } else {

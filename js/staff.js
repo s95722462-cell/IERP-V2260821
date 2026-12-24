@@ -28,7 +28,28 @@ const Perm = (() => {
   const isViewer = () => isStaff() && staff().role === 'viewer';
   const canWrite = () => !isViewer();
   const canDelete = () => isOwner() || (isStaff() && staff().role === 'editor' && staff().canDelete);
-  const hideCost = () => isStaff() && staff().hideCost;
+  /** 직원별로 켜고 끌 수 있는 메뉴 (설정은 늘 보이고, 데이터 가져오기는 대표만) */
+  const MENUS = [['sales', '매출'], ['purchase', '매입'], ['quote', '견적서'], ['order', '발주서'], ['stock', '재고'],
+    ['customers', '거래처'], ['products', '품목'], ['dashboard', '대시보드'], ['daily', '일별현황']];
+  const COST_MENUS = ['purchase', 'order', 'dashboard', 'daily']; // 매입가·이익이 보이는 메뉴
+  /** 직원 줄 하나가 볼 수 있는 메뉴 목록. menus 가 없던 옛 직원은 「원가·이익 가리기」로 판단한다. */
+  function menusOf(s) {
+    if (Array.isArray(s.menus)) return s.menus.filter((id) => MENUS.some(([m]) => m === id));
+    return MENUS.map(([id]) => id).filter((id) => !(s.hideCost && COST_MENUS.includes(id)));
+  }
+  const hideValueOf = (s) => (Array.isArray(s.menus) ? s.hideValue === true : s.hideCost === true);
+  /** 이 메뉴(화면)를 볼 수 있나 */
+  function canSee(menuId) {
+    if (!isStaff()) return true;
+    if (menuId === 'settings') return true;
+    if (menuId === 'dataimport') return false;
+    return menusOf(staff()).includes(menuId);
+  }
+  /** 재고금액을 가리나 (이름은 옛 것 그대로 — stock.js 가 부른다) */
+  const hideCost = () => isStaff() && hideValueOf(staff());
+  /** 로그인하면 처음 열 화면: 볼 수 있는 첫 메뉴 */
+  // 화면에 놓인 메뉴 순서(대시보드 → 일별현황 → 매출 …)대로 찾는다
+  const firstMenu = () => ['dashboard', 'daily', 'sales', 'purchase', 'quote', 'order', 'stock', 'customers', 'products'].find(canSee) || 'settings';
   /** 수정 기록에 남길 이름 */
   const whoName = () => { const u = me(); return u ? ((u.staff && u.staff.name) || u.id) : ''; };
 
@@ -46,10 +67,34 @@ const Perm = (() => {
     b.toggle('perm-viewer', isViewer());
     b.toggle('perm-no-delete', !!me() && !canDelete());
     b.toggle('perm-hide-cost', hideCost());
+    // 볼 수 없는 메뉴와, 그 화면으로 넘어가는 단추를 가린다
+    const LINKS = { sales: ['[data-new="sale"]', '#qt-detail-sale', '#pr-quick-sale'], purchase: ['[data-new="purchase"]', '#po-detail-receive', '#pr-quick-purchase'],
+      products: ['[data-new="product"]'] };
+    const off = MENUS.map(([id]) => id).concat(['dataimport']).filter((id) => !canSee(id));
+    const sel = off.flatMap((id) => [`.ls-menu-item[data-panel="${id}"]`, `[data-more="${id}"]`].concat(LINKS[id] || []));
+    let st = document.getElementById('perm-style');
+    if (!st) { st = document.createElement('style'); st.id = 'perm-style'; document.head.appendChild(st); }
+    st.textContent = sel.length ? sel.join(',') + '{display:none !important}' : '';
+    guardNavigate();
   }
-  function clear() { ['perm-staff', 'perm-viewer', 'perm-no-delete', 'perm-hide-cost'].forEach((c) => document.body.classList.remove(c)); }
+  /** 메뉴가 안 보여도 단축키·다른 화면의 단추로 들어오는 길을 막는다 (한 번만 건다). */
+  let navGuarded = false;
+  function guardNavigate() {
+    if (navGuarded || !window.LayoutShell) return;
+    navGuarded = true;
+    const go = LayoutShell.navigate;
+    LayoutShell.navigate = (id) => {
+      if (!canSee(id)) { if (window.showToast) showToast('이 계정으로는 볼 수 없는 화면입니다'); return; }
+      return go(id);
+    };
+  }
+  function clear() {
+    ['perm-staff', 'perm-viewer', 'perm-no-delete', 'perm-hide-cost'].forEach((c) => document.body.classList.remove(c));
+    const st = document.getElementById('perm-style');
+    if (st) st.textContent = '';
+  }
 
-  return { isStaff, isOwner, isViewer, canWrite, canDelete, hideCost, whoName, guardDelete, apply, clear };
+  return { isStaff, isOwner, isViewer, canWrite, canDelete, hideCost, canSee, firstMenu, menusOf, hideValueOf, MENUS, whoName, guardDelete, apply, clear };
 })();
 window.Perm = Perm;
 
@@ -135,6 +180,29 @@ const StaffModule = (() => {
     return st.operator ? 99 : rawNum(st.staffMax);
   }
 
+  // 업무별 묶음 — 고른 뒤 체크를 고쳐도 된다
+  const PRESETS = {
+    all: { menus: Perm.MENUS.map(([id]) => id), hideValue: false },
+    sales: { menus: ['sales', 'quote', 'stock', 'customers', 'products'], hideValue: true },
+    buy: { menus: ['purchase', 'order', 'stock', 'customers', 'products'], hideValue: false },
+    acct: { menus: ['sales', 'purchase', 'customers', 'dashboard', 'daily'], hideValue: false }
+  };
+  /** 메뉴 체크 칸들 + 재고금액 가리기 */
+  function menuChecks(key, menus, hideValue) {
+    const on = menus || PRESETS.all.menus;
+    return Perm.MENUS.map(([id, label]) => `<label class="ls-chk"><input type="checkbox" data-menu="${id}"${on.includes(id) ? ' checked' : ''}> ${label}</label>`).join('')
+      + `<label class="ls-chk sf-hidevalue"><input type="checkbox" data-hidevalue="1"${hideValue ? ' checked' : ''}> 재고금액 가리기</label>`;
+  }
+  const readChecks = (box) => ({
+    menus: Array.from(box.querySelectorAll('input[data-menu]')).filter((c) => c.checked).map((c) => c.getAttribute('data-menu')),
+    hideValue: !!(box.querySelector('input[data-hidevalue]') || {}).checked
+  });
+  function applyPreset(name) {
+    const p = PRESETS[name];
+    if (!p) return;
+    el('sf-new-menus').innerHTML = menuChecks('n', p.menus, p.hideValue);
+  }
+
   function init() {
     const panel = el('panel-settings');
     if (!panel) return;
@@ -154,14 +222,19 @@ const StaffModule = (() => {
             </div>
           </div>
           <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:10px">
-            <label class="ls-chk"><input type="checkbox" id="sf-new-hidecost"> 원가·이익 가리기</label>
             <label class="ls-chk"><input type="checkbox" id="sf-new-candelete"> 삭제 허용</label>
+          </div>
+          <div class="sf-menus-box">
+            <div class="sf-menus-head">볼 수 있는 메뉴
+              <select id="sf-new-preset" style="width:auto"><option value="all">전체</option><option value="sales">영업</option><option value="buy">구매</option><option value="acct">경리·회계</option><option value="custom">직접 고르기</option></select>
+            </div>
+            <div class="sf-menus" id="sf-new-menus">${menuChecks('n')}</div>
           </div>
           <button class="ls-btn-primary" id="sf-create" style="width:auto;margin-top:10px">직원 계정 만들기</button>
           <div id="sf-created" class="sv-created" style="display:none"></div>
         </div>
         <div id="sf-list" style="margin-top:14px"></div>
-        <div style="font-size:12px;color:var(--text2);margin-top:8px">원가·이익 가리기는 화면에서 가리는 기능입니다(매입관리·발주서·대시보드·일별현황 메뉴와 재고금액이 안 보임). 직원이 비밀번호를 잊으면 그 계정을 사용 중지하고 새 아이디를 만들어 주세요.</div>
+        <div style="font-size:12px;color:var(--text2);margin-top:8px">체크를 뺀 메뉴는 그 직원 화면에 나오지 않습니다(화면에서 가리는 기능). 설정은 늘 보이고, 데이터 가져오기는 대표만 씁니다. 직원이 비밀번호를 잊으면 그 계정을 사용 중지하고 새 아이디를 만들어 주세요.</div>
       </div>
 
       <div class="card owner-only" style="margin-top:16px" id="sf-log-card">
@@ -178,6 +251,8 @@ const StaffModule = (() => {
 
     el('sf-gen-pw').addEventListener('click', () => { el('sf-new-pw').value = ServiceModule.genPassword(); });
     el('sf-create').addEventListener('click', onCreate);
+    el('sf-new-preset').addEventListener('change', (e) => applyPreset(e.target.value));
+    el('sf-new-menus').addEventListener('change', () => { el('sf-new-preset').value = 'custom'; });
     el('sf-created').addEventListener('click', (e) => { if (e.target.closest('#sf-copy-note')) copyNote(); });
     el('sf-list').addEventListener('change', onListChange);
     el('sf-list').addEventListener('click', onListClick);
@@ -253,18 +328,17 @@ const StaffModule = (() => {
     el('sf-count').textContent = max > 0 && max < 99 ? `(쓰는 중 ${activeCount()}명 / ${max}명까지)` : (staffList.length ? `(쓰는 중 ${activeCount()}명)` : '');
     if (!staffList.length) { box.innerHTML = max > 0 ? '<div style="font-size:12px;color:var(--text2)">아직 만든 직원 계정이 없습니다.</div>' : ''; return; }
     box.innerHTML = `
-      <table class="sv-table"><thead><tr><th>이름</th><th>아이디</th><th>권한</th><th>원가·이익 가리기</th><th>삭제 허용</th><th>상태</th><th></th></tr></thead><tbody>
+      <table class="sv-table"><thead><tr><th>이름</th><th>아이디</th><th>권한</th><th>삭제 허용</th><th>상태</th><th></th></tr></thead><tbody>
       ${staffList.map((s) => {
         const id = escapeHtml(s.id);
         const off = s.active !== true;
         return `<tr data-id="${id}"${off ? ' class="sf-off"' : ''}>
           <td>${escapeHtml(s.name || '')}</td><td>${escapeHtml(s.username || '')}</td>
           <td><select data-f="role" style="width:auto"${off ? ' disabled' : ''}>${Object.keys(ROLE_LABEL).map((r) => `<option value="${r}"${s.role === r ? ' selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}</select></td>
-          <td><input type="checkbox" data-f="hideCost"${s.hideCost ? ' checked' : ''}${off ? ' disabled' : ''}></td>
           <td><input type="checkbox" data-f="canDelete"${s.canDelete ? ' checked' : ''}${off || s.role === 'viewer' ? ' disabled' : ''}></td>
           <td>${off ? `<span class="badge">중지 ${escapeHtml(s.stoppedAt || '')}</span>` : '<span class="badge badge-blue">쓰는 중</span>'}</td>
           <td><button type="button" data-sf="${off ? 'resume' : 'stop'}" style="width:auto">${off ? '다시 쓰게 하기' : '사용 중지'}</button></td>
-        </tr>`;
+        </tr>${off ? '' : `<tr data-id="${id}" class="sf-menu-row"><td colspan="6"><div class="sf-menus"><span class="sf-menus-label">볼 수 있는 메뉴</span>${menuChecks(id, Perm.menusOf(s), Perm.hideValueOf(s))}</div></td></tr>`}`;
       }).join('')}</tbody></table>
       <div style="font-size:12px;color:var(--text2);margin-top:6px">권한을 바꾸면 그 직원이 다음에 들어올 때(또는 새로 고칠 때)부터 화면에 반영됩니다. 사용 중지는 바로 막힙니다.</div>`;
   }
@@ -282,8 +356,15 @@ const StaffModule = (() => {
   function onListChange(e) {
     const f = e.target.getAttribute('data-f');
     const tr = e.target.closest('tr[data-id]');
-    if (!f || !tr) return;
+    if (!tr) return;
     const id = tr.getAttribute('data-id');
+    if (e.target.hasAttribute('data-menu') || e.target.hasAttribute('data-hidevalue')) {
+      const picked = readChecks(tr);
+      if (!picked.menus.length) { alert('볼 수 있는 메뉴를 하나 이상 남겨 주세요'); renderStaff(); return; }
+      saveStaff(id, { menus: picked.menus, hideValue: picked.hideValue });
+      return;
+    }
+    if (!f) return;
     if (f === 'role') {
       const role = e.target.value === 'viewer' ? 'viewer' : 'editor';
       saveStaff(id, role === 'viewer' ? { role, canDelete: false } : { role });
@@ -324,7 +405,9 @@ const StaffModule = (() => {
       const email = authEmailOf(safeId).toLowerCase();
       // 명단을 먼저 쓴다 — 계정이 만들어진 순간부터 규칙이 이 줄을 보고 문을 열어 준다.
       // 계정 만들기가 실패하면 이 줄을 도로 지운다.
-      const rec = { username, name, role, hideCost: el('sf-new-hidecost').checked,
+      const picked = readChecks(el('sf-new-menus'));
+      if (!picked.menus.length) throw new Error('볼 수 있는 메뉴를 하나 이상 골라 주세요');
+      const rec = { username, name, role, menus: picked.menus, hideValue: picked.hideValue,
         canDelete: role === 'editor' && el('sf-new-candelete').checked, active: true, createdAt: new Date().toISOString() };
       if (staffList.some((s) => s.id === email)) throw new Error('이미 이 회사에 있는 아이디입니다');
       await setDoc(staffPath(), email, rec);
@@ -342,7 +425,8 @@ const StaffModule = (() => {
         <button type="button" id="sf-copy-note" style="width:auto">안내문 복사</button>`;
       ['sf-new-id', 'sf-new-name'].forEach((id) => { el(id).value = ''; });
       el('sf-new-pw').value = ServiceModule.genPassword();
-      el('sf-new-hidecost').checked = false; el('sf-new-candelete').checked = false;
+      el('sf-new-candelete').checked = false;
+      el('sf-new-preset').value = 'all'; applyPreset('all');
       await loadStaff();
     } catch (e) {
       alert(e.message || String(e));

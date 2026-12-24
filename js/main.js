@@ -154,8 +154,9 @@ function afterLoginSuccess() {
   LayoutShell.renderCompanyTabs(companies, activeCoIdx);
   SettingsModule.renderCompanyList();
   ServiceModule.onLogin(); // 운영자 화면 · 첫 로그인(비밀번호 바꾸기 + 이용 조건 동의)
-  // 원가를 가린 직원은 대시보드(이익이 보임) 대신 매출관리에서 시작한다
-  if (Perm.hideCost()) LayoutShell.navigate('sales');
+  // 직원은 로그인할 때마다 자기가 볼 수 있는 첫 화면에서 시작한다 — 같은 PC 에서 앞사람이
+  // 보던 화면(못 보는 화면일 수도 있다)이 그대로 열려 있지 않게
+  if (Perm.isStaff()) LayoutShell.navigate(Perm.firstMenu());
 
   // 재연결 감시는 항상 하나만 돌게 한다 — 예전엔 로그아웃→로그인을 반복할
   // 때마다 감시 타이머가 하나씩 더 쌓였다.

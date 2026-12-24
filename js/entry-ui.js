@@ -349,6 +349,7 @@ const EntryUI = (() => {
     close();
     const map = { sale: ['sales', 'sl-add-btn'], purchase: ['purchase', 'pu-add-btn'], product: ['products', 'pr-add-btn'] };
     const [panel, btn] = map[kind];
+    if (window.Perm && !Perm.canSee(panel)) { if (window.showToast) showToast('이 계정으로는 볼 수 없는 화면입니다'); return; }
     LayoutShell.navigate(panel);
     const b = document.getElementById(btn);
     if (b) b.click();

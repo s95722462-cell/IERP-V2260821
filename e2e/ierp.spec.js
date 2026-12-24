@@ -2621,12 +2621,12 @@ async function firstLogin(page, newPw) {
   }, null, { timeout: 15000 });
   expect(await err.jsonValue()).toBe('closed');
 }
-async function makeStaff(page, { id, name, role, hideCost, canDelete }) {
+async function makeStaff(page, { id, name, role, preset, canDelete }) {
   const pw = await page.inputValue('#sf-new-pw');
   await page.fill('#sf-new-id', id);
   await page.fill('#sf-new-name', name);
   await page.selectOption('#sf-new-role', role);
-  await page.setChecked('#sf-new-hidecost', !!hideCost);
+  await page.selectOption('#sf-new-preset', preset || 'all');
   await page.setChecked('#sf-new-candelete', !!canDelete);
   await page.click('#sf-create');
   await expect(page.locator('#sf-note')).toContainText('아이디: ' + id);
@@ -2658,7 +2658,7 @@ test('직원 계정: 담당자는 같은 장부를 쓰고 기록이 남으며, �
   await page.evaluate(async () => { await saveSvcState({ staffMax: 2 }); StaffModule.onLogin(); });
   await expect(page.locator('#sf-body')).toBeVisible();
 
-  const kimPw = await makeStaff(page, { id: 'kim', name: '김담당', role: 'editor', hideCost: true, canDelete: false });
+  const kimPw = await makeStaff(page, { id: 'kim', name: '김담당', role: 'editor', preset: 'sales', canDelete: false });
   const leePw = await makeStaff(page, { id: 'lee', name: '이조회', role: 'viewer' });
   await expect(page.locator('#sf-count')).toHaveText('(쓰는 중 2명 / 2명까지)');
   expect(await page.evaluate(() => getAuthState().currentUser.id)).toBe('tester');     // 내 로그인은 그대로
@@ -2667,8 +2667,9 @@ test('직원 계정: 담당자는 같은 장부를 쓰고 기록이 남으며, �
   await page.click('#sf-create');
   expect(dialogs.some((d) => d.includes('직원은 2명까지'))).toBe(true);
   const staffDocs = await page.evaluate((p) => window.__mockFb.dump(p), `users/${ownerId}/staff`);
-  expect(staffDocs.map((s) => [s.username, s.role, s.hideCost, s.canDelete, s.active]).sort()).toEqual(
-    [['kim', 'editor', true, false, true], ['lee', 'viewer', false, false, true]]);
+  expect(staffDocs.map((s) => [s.username, s.role, s.menus.join(' '), s.hideValue, s.canDelete, s.active]).sort()).toEqual(
+    [['kim', 'editor', 'sales quote stock customers products', true, false, true],
+      ['lee', 'viewer', 'sales purchase quote order stock customers products dashboard daily', false, false, true]]);
   const kimDoc = (await page.evaluate(() => window.__mockFb.dump('users'))).find((u) => u.displayId === 'kim');
   expect([kimDoc.memberOf, kimDoc.mustChangePw, kimDoc.companies]).toEqual([ownerId, true, undefined]);
 
@@ -2754,3 +2755,78 @@ test('직원 계정: 담당자는 같은 장부를 쓰고 기록이 남으며, �
   expect(await rawWrite(page, base + '/sales', 'x', { qty: 1 })).toBe('permission-denied');
   expect(await rawWrite(page, `users/${ownerId}/staff`, 'whoever@ierp.local', { role: 'editor', active: true })).toBe('permission-denied'); // 남의 회사 직원으로 자기를 넣을 수 없다
 });
+
+test('직원별 메뉴: 업무별 묶음으로 만들고 고칠 수 있으며, 안 보이는 화면은 단축키로도 못 들어간다. 옛 직원(원가 가리기)은 그대로 옮겨진다', async ({ page }) => {
+  test.setTimeout(90000);
+  await boot(page);
+  await addProduct(page, { name: 'MR-J4', spec: '70B', price: 300000, init: 10 });
+  const ownerId = await page.evaluate(() => getAuthState().currentUser.safeId);
+  await nav(page, 'settings');
+  await page.evaluate(async () => { await saveSvcState({ staffMax: 5 }); StaffModule.onLogin(); });
+
+  // 묶음을 고르면 체크가 바뀌고, 체크를 고치면 「직접 고르기」가 된다
+  await page.selectOption('#sf-new-preset', 'buy');
+  const checked = () => page.$$eval('#sf-new-menus input[data-menu]:checked', (els) => els.map((e) => e.getAttribute('data-menu')).join(' '));
+  expect(await checked()).toBe('purchase order stock customers products');
+  await page.uncheck('#sf-new-menus input[data-menu="order"]');
+  await expect(page.locator('#sf-new-preset')).toHaveValue('custom');
+  const buyPw = await makeStaffKeep(page, { id: 'buy1', name: '구매담당' });
+  const acctPw = await (async () => { await page.selectOption('#sf-new-preset', 'acct'); return makeStaffKeep(page, { id: 'acct1', name: '경리' }); })();
+  const staff = await page.evaluate((p) => window.__mockFb.dump(p), `users/${ownerId}/staff`);
+  expect(staff.map((s) => [s.username, s.menus.join(' '), s.hideValue]).sort()).toEqual([
+    ['acct1', 'sales purchase customers dashboard daily', false], ['buy1', 'purchase stock customers products', false]]);
+
+  // 대표가 표에서 메뉴를 고친다: 구매담당에게 발주서를 다시 주고 재고금액은 가린다
+  const row = page.locator('#sf-list tr.sf-menu-row').nth(0);
+  await row.locator('input[data-menu="order"]').check();
+  await expect.poll(async () => (await page.evaluate((p) => window.__mockFb.dump(p), `users/${ownerId}/staff`)).find((s) => s.username === 'buy1').menus.join(' '))
+    .toBe('purchase order stock customers products');
+  await page.locator('#sf-list tr.sf-menu-row').nth(0).locator('input[data-hidevalue]').check();
+  await expect.poll(async () => (await page.evaluate((p) => window.__mockFb.dump(p), `users/${ownerId}/staff`)).find((s) => s.username === 'buy1').hideValue).toBe(true);
+
+  // 구매담당: 매입에서 시작하고, 매출·견적·대시보드는 없다
+  await page.click('#ls-logout-btn');
+  await loginAs(page, 'buy1', buyPw);
+  await firstLogin(page, 'buy-pass-2026');
+  await expect(page.locator('.ls-menu-item[data-panel="purchase"]')).toHaveClass(/active/);
+  const visible = () => page.$$eval('.ls-menu-item', (els) => els.filter((e) => e.offsetParent !== null).map((e) => e.getAttribute('data-panel')).join(' '));
+  expect(await visible()).toBe('purchase order stock customers products settings');
+  await page.keyboard.press('Alt+1');                                                   // 새 매출 단축키
+  await expect(page.locator('#sl-panel-bg')).toBeHidden();
+  await expect(page.locator('.ls-menu-item[data-panel="purchase"]')).toHaveClass(/active/);
+  await page.evaluate(() => LayoutShell.navigate('dashboard'));
+  await expect(page.locator('#panel-dashboard')).not.toHaveClass(/active/);
+  await page.click('#eu-new-btn');
+  await expect(page.locator('#eu-new-menu [data-new="sale"]')).toBeHidden();
+  await expect(page.locator('#eu-new-menu [data-new="purchase"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await nav(page, 'stock');
+  await expect(page.locator('#stock-kpis')).not.toContainText('재고금액');
+
+  // 경리: 대시보드에서 시작(볼 수 있으니 그대로), 재고·견적·발주·품목은 없다
+  await page.click('#ls-logout-btn');
+  await loginAs(page, 'acct1', acctPw);
+  await firstLogin(page, 'acct-pass-2026');
+  expect(await visible()).toBe('dashboard daily sales purchase customers settings');
+  await expect(page.locator('.ls-menu-item[data-panel="dashboard"]')).toHaveClass(/active/); // 앞사람이 보던 재고 화면이 남아 있지 않다
+  await expect(page.locator('#panel-stock')).not.toHaveClass(/active/);
+
+  // 대표로 돌아오면 가린 것이 남지 않는다
+  await page.click('#ls-logout-btn');
+  await loginAs(page, 'tester', 'secret123');
+  await expect(page.locator('#ls-app')).toBeVisible();
+  expect(await visible()).toBe('dashboard daily sales purchase quote order stock customers products dataimport settings');
+
+  // 옛 직원 줄(menus 없이 hideCost 만): 예전과 똑같이 보인다
+  expect(await page.evaluate(() => [Perm.menusOf({ hideCost: true }).join(' '), Perm.hideValueOf({ hideCost: true }), Perm.menusOf({}).length, Perm.hideValueOf({})]))
+    .toEqual(['sales quote stock customers products', true, 9, false]);
+});
+// 지금 골라 둔 메뉴 체크를 그대로 두고 직원을 만든다
+async function makeStaffKeep(page, { id, name }) {
+  const pw = await page.inputValue('#sf-new-pw');
+  await page.fill('#sf-new-id', id);
+  await page.fill('#sf-new-name', name);
+  await page.click('#sf-create');
+  await expect(page.locator('#sf-note')).toContainText('아이디: ' + id);
+  return pw;
+}
