@@ -19,5 +19,8 @@
       "enabled": false
     },
     "singleProjectMode": true
+  },
+  "firestore": {
+    "rules": "firestore.rules"
   }
 }
