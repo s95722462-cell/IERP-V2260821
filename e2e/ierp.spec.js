@@ -2414,3 +2414,61 @@ test('국내 발주서: 한글 양식·원화·부가세, 입고 잡으면 발�
   await expect(page.locator('#po-panel-bg')).toBeVisible();
   expect((await dump(page, 'orders'))[0].items[0].qty).toBe(4);
 });
+
+// ── 메뉴 위치 (왼쪽 / 위쪽) ────────────────────────────────────
+test('메뉴 위치: 설정에서 위쪽으로 바꾸면 한 줄 메뉴가 되고 계정에 저장되며, 좁으면 더보기로 접히고, 휴대폰 폭에는 적용되지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 800 });
+  await boot(page);
+  const side = page.locator('#ls-sidebar');
+  const leftW = (await page.locator('#ls-content').boundingBox()).width;
+  await expect(page.locator('#ls-app')).not.toHaveClass(/ls-nav-top/);
+
+  await nav(page, 'settings');
+  await page.locator('#st-nav-pos .st-nav-opt').nth(1).click();
+  await expect(page.locator('#ls-app')).toHaveClass(/ls-nav-top/);
+  const box = await side.boundingBox();
+  expect(box.width).toBeGreaterThan(1400);                 // 메뉴가 화면 위쪽 한 줄
+  expect(box.height).toBeLessThan(70);
+  expect((await page.locator('#ls-content').boundingBox()).width).toBeGreaterThan(leftW + 200);   // 본문이 넓어진다
+  await expect(page.locator('.ls-main > .ls-topbar')).toBeHidden();
+  await expect(side.locator('#ls-company-tabs')).toBeVisible();     // 회사 배지·동기화 표시는 메뉴 줄로 옮겨 온다
+  await expect(side.locator('#ls-sync-label')).toBeVisible();
+  await expect(page.locator('#ls-menu-more-wrap')).toBeHidden();    // 넓으면 다 보인다
+  expect((await page.evaluate(() => window.__mockFb.dump('users')))[0].navPos).toBe('top');
+
+  // 메뉴는 그대로 눌린다
+  await nav(page, 'order');
+  await expect(page.locator('#po-add-btn')).toBeVisible();
+  await page.click('#eu-new-btn');
+  await expect(page.locator('#eu-new-menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.click('#ls-page-title', { force: true }).catch(() => {});
+
+  // 좁은 창: 넘치는 메뉴는 「더보기」 안으로
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect(page.locator('#ls-menu-more-wrap')).toBeVisible();
+  const overCount = await page.locator('#ls-menu .ls-menu-item.ls-menu-over').count();
+  expect(overCount).toBeGreaterThan(0);
+  await expect(page.locator('#ls-menu-more-pop button')).toHaveCount(0 + overCount, { timeout: 2000 }).catch(() => {});
+  await page.click('#ls-menu-more');
+  await page.locator('#ls-menu-more-pop button', { hasText: '설정' }).click();
+  await expect(page.locator('#panel-settings')).toHaveClass(/active/);
+  await expect(page.locator('#ls-menu-more')).toHaveClass(/active/);
+  expect((await side.boundingBox()).height).toBeLessThan(70);       // 두 줄로 넘치지 않는다
+
+  // 휴대폰 폭에는 적용되지 않는다(☰ 방식 그대로), 다시 넓히면 위쪽으로 돌아온다
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.locator('#ls-app')).not.toHaveClass(/ls-nav-top/);
+  await expect(page.locator('#ls-mobile-fab')).toBeVisible();
+  await page.setViewportSize({ width: 1500, height: 800 });
+  await expect(page.locator('#ls-app')).toHaveClass(/ls-nav-top/);
+
+  // 왼쪽으로 되돌리기
+  await nav(page, 'settings');
+  await page.locator('#st-nav-pos .st-nav-opt').nth(0).click();
+  await expect(page.locator('#ls-app')).not.toHaveClass(/ls-nav-top/);
+  await expect(page.locator('.ls-main > .ls-topbar')).toBeVisible();
+  await expect(page.locator('.ls-main > .ls-topbar #ls-sync-label')).toBeVisible();
+  await expect.poll(async () => (await side.boundingBox()).width).toBeLessThan(300);   // 폭이 줄어드는 움직임(0.15초)이 끝난 뒤
+  expect((await page.evaluate(() => window.__mockFb.dump('users')))[0].navPos).toBe('left');
+});

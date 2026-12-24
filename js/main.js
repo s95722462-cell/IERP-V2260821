@@ -57,6 +57,19 @@ async function setMenuShown(id, on) {
 }
 window.setMenuShown = setMenuShown;
 
+/** 메뉴 위치(왼쪽/위쪽)를 바꾼다 — 화면은 바로, 저장은 계정에(모든 기기 공통). */
+async function setNavPos(pos) {
+  const saving = saveNavPos(pos);
+  LayoutShell.setNavPos(pos);
+  SettingsModule.renderMenuToggles();
+  try {
+    await saving;
+  } catch (e) {
+    alert('메뉴 위치를 저장하지 못했습니다: ' + e.message);
+  }
+}
+window.setNavPos = setNavPos;
+
 const ALL_MODULES = [
   CustomersModule, ProductsModule, SalesModule, PurchaseModule,
   QuoteModule, OrderModule, StockModule, DailyModule, DashboardModule, SettingsModule, DataImportModule, AiDrafts
@@ -134,6 +147,7 @@ function initApp() {
 function afterLoginSuccess() {
   restartAllListeners();
   LayoutShell.setHiddenMenus(getHiddenMenus());
+  LayoutShell.setNavPos(getNavPos());
   SettingsModule.renderMenuToggles();
   LayoutShell.showMainApp();
   LayoutShell.renderCompanyTabs(companies, activeCoIdx);

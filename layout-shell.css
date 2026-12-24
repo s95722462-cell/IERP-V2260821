@@ -307,3 +307,54 @@
   color: var(--text2); font-size: 14px;
   border: 1px dashed var(--border-strong); border-radius: var(--radius-md);
 }
+
+/* ══ 메뉴 위치: 위쪽 (설정 → 메뉴 위치) — PC 폭에서만. 휴대폰은 아래 규칙이 걸리지 않는다 ══ */
+@media (min-width: 769px) {
+  .ls-app.ls-nav-top { flex-direction: column; }
+  .ls-nav-top .ls-sidebar {
+    width: 100% !important; height: 52px; flex-direction: row; align-items: center; gap: 6px;
+    padding: 0 14px; border-right: 0; border-bottom: 1px solid var(--sb-border); transition: none; z-index: 30;
+  }
+  .ls-nav-top .ls-sidebar-top { padding: 0 8px 0 2px; flex-shrink: 0; }
+  .ls-nav-top .ls-sidebar-toggle, .ls-nav-top .ls-sidebar-resize-handle, .ls-nav-top .ls-menu-switch { display: none; }
+  .ls-nav-top .ls-nav-switch { margin: 0 6px 0 0; padding: 3px; flex-shrink: 0; }
+  .ls-nav-top .ls-nav-switch-btn { flex: none; padding: 0 10px; }
+  .ls-nav-top .ls-menu, .ls-nav-top .ls-company-list {
+    flex: 1 1 0; min-width: 0; flex-direction: row; align-items: center; gap: 2px; padding: 0; overflow: hidden;
+  }
+  .ls-nav-top .ls-menu-item { flex-shrink: 0; height: 34px; padding: 0 10px; gap: 6px; white-space: nowrap; }
+  .ls-nav-top .ls-menu-item.active::before { display: none; }
+  .ls-nav-top .ls-menu-item.ls-menu-over { display: none; }
+  .ls-nav-top .ls-menu-icon { display: none; }   /* 한 줄에 11개가 들어가도록 글자만 */
+  .ls-nav-top .ls-co-item { width: auto; flex-shrink: 0; height: 34px; }
+  .ls-nav-top .ls-logout { margin: 0 0 0 4px; height: 34px; padding: 0 9px; flex-shrink: 0; }
+  .ls-nav-top .ls-logout-label { display: none; }
+  .ls-nav-top .ls-main > .ls-topbar { display: none; }
+  .ls-nav-top .ls-sidebar .ls-active-company { flex-shrink: 0; margin-left: 4px; }
+  .ls-nav-top .ls-sidebar .ls-topbar-right { margin-left: 2px; flex-shrink: 0; color: var(--sb-fg2); }
+  .ls-nav-top .ls-sidebar .ls-sync { color: var(--sb-fg2); }
+  .ls-nav-top .ls-sidebar .ls-theme-toggle { color: var(--sb-fg); }
+  .ls-nav-top .ls-main { min-height: 0; }
+  /* 「＋ 새로 등록」(entry-ui.js) 은 로고 옆 단추로 */
+  .ls-nav-top .eu-new-wrap { padding: 0; flex-shrink: 0; margin-right: 6px; }
+  .ls-nav-top .eu-new-btn { width: auto; padding: 7px 12px; }
+  .ls-nav-top .eu-new-menu { left: 0; right: auto; width: 220px; top: calc(100% + 6px); }
+}
+.ls-menu-more-wrap { position: relative; flex-shrink: 0; }
+.ls-menu-more-wrap[hidden] { display: none; }
+.ls-menu-more {
+  height: 34px; padding: 0 10px; border: none; border-radius: var(--radius); box-shadow: none; white-space: nowrap;
+  background: transparent; color: var(--sb-fg); font-size: 14px; font-weight: 500; cursor: pointer;
+}
+.ls-menu-more:hover { background: var(--sb-hover); color: var(--sb-active-fg); }
+.ls-menu-more.active { background: var(--sb-active-bg); color: var(--sb-active-fg); font-weight: 700; }
+.ls-menu-more-pop {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 2500; min-width: 170px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px rgba(16,24,40,.18);
+}
+.ls-menu-more-pop button {
+  display: block; width: 100%; text-align: left; background: none; border: 0; box-shadow: none; padding: 9px 10px;
+  border-radius: 8px; cursor: pointer; color: var(--text); font-size: 14px;
+}
+.ls-menu-more-pop button:hover { background: var(--accent-soft); }
+.ls-menu-more-pop button.active { font-weight: 700; color: var(--accent); }

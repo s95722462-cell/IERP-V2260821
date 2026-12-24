@@ -591,3 +591,15 @@ body.ai-open .ai-fab { display: none; }
 #po-panel-bg:not(.po-is-os) .po-os { display: none; }
 #po-panel-bg.po-is-os .po-dm { display: none; }
 .po-receipt { color: var(--text2); }
+
+/* ───── 설정 → 메뉴 위치 고르기 ───── */
+.st-nav-pos { display: flex; gap: 12px; flex-wrap: wrap; }
+.st-nav-opt { display: flex; align-items: center; gap: 10px; padding: 10px 14px; min-width: 210px; border: 2px solid var(--border); border-radius: 10px; cursor: pointer; }
+.st-nav-opt.sel { border-color: var(--accent); background: var(--accent-soft); }
+.st-nav-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.st-nav-opt small { display: block; color: var(--text2); font-size: 12px; }
+.st-nav-ico { position: relative; width: 50px; height: 34px; flex: none; border: 1.5px solid var(--text2); border-radius: 5px; background: var(--surface); overflow: hidden; }
+.st-nav-ico::before { content: ''; position: absolute; background: var(--text2); }
+.st-nav-ico-l::before { left: 0; top: 0; bottom: 0; width: 14px; }
+.st-nav-ico-t::before { left: 0; top: 0; right: 0; height: 9px; }
+@media (max-width: 768px) { .st-nav-pos { opacity: .6; } }

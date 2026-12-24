@@ -27,6 +27,7 @@ let authInstance = null;
 let currentUser = null;      // { id, safeId }
 let companies = [];          // 이 계정이 관리하는 회사 목록
 let activeCoIdx = 0;
+let navPos = 'left';         // 메뉴 위치: 'left'(왼쪽) | 'top'(위쪽) — 이 계정의 모든 기기 공통
 let hiddenMenus = [];        // 이 계정이 꺼 둔 메뉴 id (모든 기기 공통)
 
 let manualLoginInProgress = false; // doLogin/doRegister 진행 중엔 자동복원 로직이 끼어들지 않게 막는 플래그
@@ -60,6 +61,7 @@ function applyUserDoc(safeId, data) {
   companies = data.companies || [];
   activeCoIdx = data.activeCoIdx || 0;
   hiddenMenus = Array.isArray(data.hiddenMenus) ? data.hiddenMenus.slice() : [];
+  navPos = data.navPos === 'top' ? 'top' : 'left';
 }
 
 // ── 초기화 / 자동 복원 ──────────────────────────────────────
@@ -253,8 +255,17 @@ async function saveHiddenMenus(ids) {
   await updateDoc('users', currentUser.safeId, { hiddenMenus });
 }
 function getHiddenMenus() { return hiddenMenus.slice(); }
+/** 메뉴 위치(계정 공통)를 저장합니다. */
+async function saveNavPos(pos) {
+  navPos = pos === 'top' ? 'top' : 'left';
+  if (!currentUser) return;
+  await updateDoc('users', currentUser.safeId, { navPos });
+}
+function getNavPos() { return navPos; }
 
 window.saveUserMeta = saveUserMeta;
 window.saveHiddenMenus = saveHiddenMenus;
 window.getHiddenMenus = getHiddenMenus;
+window.saveNavPos = saveNavPos;
+window.getNavPos = getNavPos;
 window.getAuthState = getAuthState;

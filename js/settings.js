@@ -47,6 +47,15 @@ const SettingsModule = (() => {
       </div>
 
       <div class="card" style="margin-top:16px">
+        <div class="card-title">메뉴 위치</div>
+        <div style="font-size:12px;color:var(--text2);margin-bottom:10px">위쪽으로 두면 본문이 화면 폭 전체를 씁니다. 창이 좁아 한 줄에 안 들어가는 메뉴는 「더보기」 안에 들어갑니다. PC 화면에만 적용되고(휴대폰은 그대로), 이 계정으로 들어간 모든 PC 에 적용됩니다.</div>
+        <div id="st-nav-pos" class="st-nav-pos">
+          <label class="st-nav-opt"><input type="radio" name="st-nav-pos" value="left"><span class="st-nav-ico st-nav-ico-l" aria-hidden="true"></span><span><b>왼쪽</b><small>지금까지 쓰던 방식</small></span></label>
+          <label class="st-nav-opt"><input type="radio" name="st-nav-pos" value="top"><span class="st-nav-ico st-nav-ico-t" aria-hidden="true"></span><span><b>위쪽</b><small>본문을 넓게</small></span></label>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
         <div class="card-title">화면 설정</div>
         <div style="font-size:12px;color:var(--text2);margin-bottom:10px">화면 색 방향을 고릅니다. 이 기기(브라우저)에만 저장되며 명세서 인쇄·PDF에는 영향이 없습니다.</div>
         <div class="palette-picker" id="st-palette" role="radiogroup" aria-label="화면 색 방향">
@@ -84,6 +93,9 @@ const SettingsModule = (() => {
     document.getElementById('st-menu-toggles').addEventListener('change', (e) => {
       const id = e.target.getAttribute('data-menu-toggle');
       if (id) window.setMenuShown(id, e.target.checked);
+    });
+    document.getElementById('st-nav-pos').addEventListener('change', (e) => {
+      if (e.target.name === 'st-nav-pos') window.setNavPos(e.target.value);
     });
     document.getElementById('st-export-btn').addEventListener('click', exportJson);
     document.getElementById('st-restore-btn').addEventListener('click', () => document.getElementById('st-restore-file').click());
@@ -375,7 +387,9 @@ const SettingsModule = (() => {
     const el = document.getElementById('st-menu-toggles');
     if (!el) return;
     const hidden = getHiddenMenus();
-    const labels = { dashboard: '대시보드', daily: '일별현황' };
+    const labels = { dashboard: '대시보드', daily: '일별현황', quote: '견적서', order: '발주서' };
+    const pos = typeof getNavPos === 'function' ? getNavPos() : 'left';
+    document.querySelectorAll('#st-nav-pos input').forEach((r) => { r.checked = r.value === pos; r.closest('.st-nav-opt').classList.toggle('sel', r.checked); });
     el.innerHTML = Object.keys(labels).map((id) => `
       <label class="ls-chk"><input type="checkbox" data-menu-toggle="${id}" ${hidden.includes(id) ? '' : 'checked'}> ${labels[id]}</label>
     `).join('');

@@ -115,7 +115,11 @@ const LayoutShell = (() => {
           </div>
           <nav class="ls-menu" id="ls-menu"></nav>
           <div class="ls-company-list" id="ls-company-list" style="display:none"></div>
-          <button class="ls-logout" id="ls-logout-btn">
+          <div class="ls-menu-more-wrap" id="ls-menu-more-wrap" hidden>
+            <button type="button" class="ls-menu-more" id="ls-menu-more" aria-haspopup="true">더보기 ▾</button>
+            <div class="ls-menu-more-pop" id="ls-menu-more-pop" hidden></div>
+          </div>
+          <button class="ls-logout" id="ls-logout-btn" title="로그아웃">
             <span class="ls-logout-icon">${uiIcon('logout')}</span><span class="ls-logout-label">로그아웃</span>
           </button>
           <div class="ls-sidebar-resize-handle" id="ls-sidebar-resize-handle"></div>
@@ -245,6 +249,7 @@ const LayoutShell = (() => {
 
     // 사이드바 접기 상태 복원 (VS Code 스타일 — 아이콘만 남기고 접힘)
     applySidebarCollapsed(getSavedSidebarCollapsed());
+    bindNavPos();
     document.getElementById('ls-sidebar-toggle').addEventListener('click', () => {
       const sidebar = document.getElementById('ls-sidebar');
       applySidebarCollapsed(!sidebar.classList.contains('collapsed'));
@@ -286,6 +291,75 @@ const LayoutShell = (() => {
     });
   }
 
+  // ── 메뉴 위치: 왼쪽(기본) / 위쪽 ─────────────────────────────
+  // 위쪽은 PC 폭(769px 이상)에서만 적용된다 — 휴대폰은 늘 ☰ 단추로 여는 방식 그대로.
+  // 위쪽일 때는 상단바에 있던 회사 배지·동기화 표시를 메뉴 줄 오른쪽으로 옮겨 한 줄로 만든다.
+  let navPos = 'left';
+  const isTopNav = () => navPos === 'top' && window.innerWidth > 768;
+
+  function setNavPos(pos) {
+    navPos = pos === 'top' ? 'top' : 'left';
+    try { localStorage.setItem('ls-nav-pos', navPos); } catch (e) { /* 저장 못 해도 화면은 바꾼다 */ }
+    applyNavPos();
+  }
+  function getNavPos() { return navPos; }
+
+  function applyNavPos() {
+    const app = document.getElementById('ls-app');
+    const sidebar = document.getElementById('ls-sidebar');
+    const topbar = document.querySelector('.ls-main .ls-topbar') || document.querySelector('.ls-topbar');
+    if (!app || !sidebar) return;
+    const top = isTopNav();
+    app.classList.toggle('ls-nav-top', top);
+    const co = document.querySelector('.ls-active-company');
+    const right = document.querySelector('.ls-topbar-right');
+    const logout = document.getElementById('ls-logout-btn');
+    if (top) {
+      if (sidebar.classList.contains('collapsed')) sidebar.classList.remove('collapsed'); // 접힘은 왼쪽 메뉴 전용(저장값은 그대로 둔다)
+      sidebar.style.width = '';
+      if (co && co.parentElement !== sidebar) sidebar.insertBefore(co, logout);
+      if (right && right.parentElement !== sidebar) sidebar.insertBefore(right, logout);
+    } else {
+      const bar = document.querySelector('.ls-main .ls-topbar');
+      if (bar && co && co.parentElement !== bar) bar.appendChild(co);
+      if (bar && right && right.parentElement !== bar) bar.appendChild(right);
+      if (window.innerWidth > 768) applySidebarCollapsed(getSavedSidebarCollapsed());
+    }
+    fitTopMenu();
+  }
+
+  /** 위쪽 메뉴가 한 줄에 다 안 들어가면 넘치는 메뉴를 「더보기」 안으로 접는다. */
+  function fitTopMenu() {
+    const menu = document.getElementById('ls-menu');
+    const wrap = document.getElementById('ls-menu-more-wrap');
+    const pop = document.getElementById('ls-menu-more-pop');
+    const more = document.getElementById('ls-menu-more');
+    if (!menu || !wrap) return;
+    const items = Array.from(menu.querySelectorAll('.ls-menu-item'));
+    items.forEach((b) => b.classList.remove('ls-menu-over'));
+    wrap.hidden = true; pop.hidden = true;
+    if (!isTopNav() || menu.style.display === 'none' || !menu.clientWidth) return;
+    const overflowing = () => { const r = menu.getBoundingClientRect().right + 0.5; return items.filter((b) => b.getBoundingClientRect().right > r); };
+    if (!overflowing().length) return;
+    wrap.hidden = false;                       // 「더보기」가 자리를 차지한 뒤 다시 잰다
+    const over = overflowing();
+    over.forEach((b) => b.classList.add('ls-menu-over'));
+    pop.innerHTML = over.map((b) => `<button type="button" data-more="${escapeHtml(b.getAttribute('data-panel'))}" class="${b.classList.contains('active') ? 'active' : ''}">${escapeHtml(b.querySelector('.ls-menu-label').textContent)}</button>`).join('');
+    more.classList.toggle('active', over.some((b) => b.classList.contains('active')));
+  }
+
+  function bindNavPos() {
+    const wrap = document.getElementById('ls-menu-more-wrap');
+    const pop = document.getElementById('ls-menu-more-pop');
+    document.getElementById('ls-menu-more').addEventListener('click', (e) => { e.stopPropagation(); pop.hidden = !pop.hidden; });
+    pop.addEventListener('click', (e) => { const b = e.target.closest('[data-more]'); if (b) { pop.hidden = true; navigate(b.getAttribute('data-more')); } });
+    document.addEventListener('click', (e) => { if (!wrap.contains(e.target)) pop.hidden = true; });
+    let t = null;
+    window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(applyNavPos, 80); });
+    try { navPos = localStorage.getItem('ls-nav-pos') === 'top' ? 'top' : 'left'; } catch (e) { navPos = 'left'; }
+    applyNavPos();
+  }
+
   /** 꺼 둔 메뉴는 그 자리에 남기고(스위치만 꺼진 모양), 화면 내용을 가린다. */
   function setHiddenMenus(ids) {
     hiddenMenuIds = (ids || []).filter((id) => toggleMenuIds.includes(id));
@@ -314,6 +388,7 @@ const LayoutShell = (() => {
     const titleEl = document.getElementById('ls-page-title');
     if (titleEl) titleEl.textContent = item ? item.label : '';
     renderCompanyStrip();
+    fitTopMenu();
     if (onNavigateCb) onNavigateCb(panelId);
   }
 
@@ -330,6 +405,7 @@ const LayoutShell = (() => {
     document.getElementById('ls-login').style.display = 'none';
     document.getElementById('ls-app').style.display = 'flex';
     if (!currentPanelId && menuItems[0]) navigate(menuItems[0].id);
+    applyNavPos();
   }
 
   function showLoginScreen() {
@@ -404,6 +480,7 @@ const LayoutShell = (() => {
       btn.classList.toggle('active', btn.getAttribute('data-view') === view);
     });
     if (isCompany) renderSidebarCompanyList();
+    fitTopMenu();
   }
 
   /** 사이드바 "회사" 뷰의 목록을 마지막으로 받은 회사 데이터로 다시 그린다. */
@@ -651,7 +728,7 @@ const LayoutShell = (() => {
   }
 
   return {
-    init, navigate, registerPanel, showMainApp, showLoginScreen, setHiddenMenus,
+    init, navigate, registerPanel, showMainApp, showLoginScreen, setHiddenMenus, setNavPos, getNavPos,
     setLoginError, renderCompanyTabs, updateSyncStatus, renderThemeToggleIcon, activeCompanyName
   };
 })();
