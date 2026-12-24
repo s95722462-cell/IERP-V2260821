@@ -222,7 +222,7 @@ const EntryUI = (() => {
         items.push({ type: 'spec', p });
         html += `<div class="eu-opt eu-opt-spec" data-i="${items.length - 1}">
           <span>${known ? '' : `<b>${escapeHtml(p.name)}</b> `}${hl(p.spec || '(규격 없음)', q)}</span>
-          <span class="eu-num">₩${won(r ? r.price : p.price)}${r ? `<span class="eu-recent">최근 ${escapeHtml(r.date)}</span>` : ''}</span>
+          <span class="eu-num">${ctx.hidePrice && ctx.hidePrice() ? '' : `₩${won(r ? r.price : p.price)}${r ? `<span class="eu-recent">최근 ${escapeHtml(r.date)}</span>` : ''}`}</span>
           <span class="eu-stock${st !== null && st <= 0 ? ' eu-zero' : ''}">${st === null ? '' : (st <= 0 ? '재고 0' : '재고 ' + fmtNum(st))}</span></div>`;
       });
       if (nm && q && !products.some((p) => p.name === nm && norm(p.spec) === norm(q))) {
@@ -244,6 +244,13 @@ const EntryUI = (() => {
       const r = recent.get(pkey(p.name, p.spec));
       nameIn.value = p.name;
       specIn.value = p.spec || '';
+      if (ctx.onFill) { // 발주서(order.js): 통화가 다를 수 있어 단가·안내를 직접 채운다
+        tr.dataset.filled = pkey(p.name, p.spec);
+        removeNewForm();
+        ctx.onFill(tr, p);
+        qtyIn.focus(); qtyIn.select();
+        return;
+      }
       priceIn.value = won(r ? r.price : p.price);
       const st = stock.has(p.id) ? stock.get(p.id) : null;
       const stTxt = st === null ? '' : ` · 재고 ${fmtNum(st)}`;

@@ -32,6 +32,7 @@ const MENU_ITEMS = [
   { id: 'sales', label: '매출관리' },
   { id: 'purchase', label: '매입관리' },
   { id: 'quote', label: '견적서' },
+  { id: 'order', label: '발주서' },
   { id: 'stock', label: '재고현황' },
   { id: 'customers', label: '거래처' },
   { id: 'products', label: '품목' },
@@ -40,7 +41,7 @@ const MENU_ITEMS = [
 ];
 
 // 켜고 끌 수 있는 메뉴. 끈 상태는 계정에 저장돼 모든 기기에 적용된다.
-const TOGGLE_MENUS = ['dashboard', 'daily', 'quote'];
+const TOGGLE_MENUS = ['dashboard', 'daily', 'quote', 'order'];
 
 async function setMenuShown(id, on) {
   const hidden = getHiddenMenus().filter((x) => x !== id);
@@ -58,7 +59,7 @@ window.setMenuShown = setMenuShown;
 
 const ALL_MODULES = [
   CustomersModule, ProductsModule, SalesModule, PurchaseModule,
-  QuoteModule, StockModule, DailyModule, DashboardModule, SettingsModule, DataImportModule, AiDrafts
+  QuoteModule, OrderModule, StockModule, DailyModule, DashboardModule, SettingsModule, DataImportModule, AiDrafts
 ];
 
 function initApp() {
@@ -109,11 +110,13 @@ function initApp() {
     SalesModule.refreshBuyerOptions();
     PurchaseModule.refreshVendorOptions();
     QuoteModule.refreshBuyerOptions();
+    OrderModule.refreshVendorOptions();
   });
   ProductsModule.onUpdate(() => {
     SalesModule.refreshItemDatalist();
     PurchaseModule.refreshItemDatalist();
     QuoteModule.refreshItemDatalist();
+    OrderModule.refreshItemDatalist();
   });
 
   // 로그인 상태 확인이 끝난 뒤, 이미 로그인되어 있었다면(새로고침 복원) 바로 이어서 시작

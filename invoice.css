@@ -179,3 +179,28 @@
 .qt-box h3 { margin: 0 0 2mm; padding-bottom: 1.6mm; font-size: 8.5pt; font-weight: 700; color: var(--qn); letter-spacing: .22em; border-bottom: 1px solid var(--ql); }
 .qt-notes { font-size: 9.5pt; white-space: pre-wrap; line-height: 1.7; overflow-wrap: anywhere; }
 .qt-foot { margin-top: 5mm; padding-top: 3.2mm; border-top: 1px solid var(--ql); text-align: center; font-size: 8.5pt; color: var(--qs); }
+
+/* ───── 해외 발주서 PURCHASE ORDER (order.js buildOverseas) — 화면 미리보기·인쇄·PDF 공통 ───── */
+.po-doc { color: #111; font: 10pt/1.5 "Pretendard", "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif; }
+.po-doc * { box-sizing: border-box; }
+.po-doc h1 { margin: 2mm 0 9mm; text-align: center; font-size: 24pt; font-weight: 800; letter-spacing: .02em; }
+.po-top { display: grid; grid-template-columns: 1fr 86mm; gap: 6mm; align-items: start; }
+.po-kv { display: grid; grid-template-columns: 15mm 1fr; row-gap: .8mm; font-size: 10.5pt; }
+.po-kv div { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; min-height: 5mm; }
+.po-term { margin-top: .8mm; font-size: 9.5pt; }
+.po-term.po-ship { font-size: 10.5pt; }
+.po-from { position: relative; padding: 1.5mm 3mm 2.5mm; background: #ffff00; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.po-from .po-kv { grid-template-columns: 17mm 1fr; }
+.po-co { display: flex; align-items: center; gap: 1.5mm; }
+.po-logo { height: 5.5mm; width: auto; max-width: 22mm; object-fit: contain; }
+.po-stamp { position: absolute; right: 3mm; top: 11mm; height: 17mm; width: auto; mix-blend-mode: multiply; opacity: .92; }
+.po-addr { margin-top: 1.5mm; text-align: center; font-size: 9.5pt; min-height: 5mm; }
+.po-table { width: 100%; margin-top: 1mm; border-collapse: collapse; table-layout: fixed; font-size: 10pt; }
+.po-table th, .po-table td { border: 1px solid #222; height: 6.4mm; padding: 0 1.6mm; text-align: center; vertical-align: middle; overflow-wrap: anywhere; }
+.po-table th { font-weight: 500; font-size: 10.5pt; }
+.po-table td.l { text-align: left; }
+.po-table td.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.po-table .po-cur { float: left; }
+.po-table tfoot td { border-left: none; border-right: none; }
+.po-table tfoot td:nth-child(2), .po-table tfoot td:nth-child(3) { border-left: 1px solid #222; border-right: 1px solid #222; }
+.po-table tr { page-break-inside: avoid; }

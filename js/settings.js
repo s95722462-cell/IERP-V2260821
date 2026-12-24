@@ -192,6 +192,11 @@ const SettingsModule = (() => {
         ${f('account', '계좌번호', 'stc-account')}
         ${f('accountname', '예금주', 'stc-accountname')}
         ${f('terms', '결제조건', 'stc-terms')}
+        <div class="form-section">발주서 (해외 발주서에 찍히는 영문 정보)</div>
+        ${f('poPrefix', '발주번호 머리글 (예: GS → GS20261224-01, 비우면 PO)', 'stc-poprefix')}
+        ${f('companyEn', '영문 회사명', 'stc-company-en')}
+        ${f('ceoEn', '영문 담당자 이름', 'stc-ceo-en')}
+        ${f('addrEn', '영문 주소 (받을 주소)', 'stc-addr-en', true)}
         <div class="fg" style="grid-column:1/-1"><label>거래명세서 하단 문구</label><input id="stc-footer" value="${escapeHtml(c.footer || '')}"></div>
       </div>
       <button class="ls-btn-primary" data-act="save-co" data-idx="${idx}" style="width:auto;margin-bottom:16px">회사 정보 저장</button>
@@ -257,7 +262,7 @@ const SettingsModule = (() => {
     const pick = document.getElementById(`stc-${kind}-pick`);
     if (!pick || !c || !c.id) return;
     const file = document.getElementById(`stc-${kind}-file`);
-    const afterChange = () => { if (c.id === curCompanyId() && typeof QuoteModule !== 'undefined') QuoteModule.reloadStamp(); };
+    const afterChange = () => { if (c.id !== curCompanyId()) return; if (typeof QuoteModule !== 'undefined') QuoteModule.reloadStamp(); if (typeof OrderModule !== 'undefined') OrderModule.reloadStamp(); };
     pick.addEventListener('click', () => file.click());
     file.addEventListener('change', async () => {
       const f = file.files && file.files[0];
@@ -291,7 +296,8 @@ const SettingsModule = (() => {
       bizno: get('stc-bizno'), ceo: get('stc-ceo'), biztype: get('stc-biztype'), bizitem: get('stc-bizitem'),
       addr: get('stc-addr'), tel: get('stc-tel'), fax: get('stc-fax'), email: get('stc-email'),
       bank: get('stc-bank'), account: get('stc-account'), accountname: get('stc-accountname'),
-      terms: get('stc-terms'), footer: get('stc-footer')
+      terms: get('stc-terms'), footer: get('stc-footer'),
+      poPrefix: get('stc-poprefix'), companyEn: get('stc-company-en'), ceoEn: get('stc-ceo-en'), addrEn: get('stc-addr-en')
     });
     await saveUserMeta();
     editingCoIdx = null;

@@ -99,7 +99,11 @@ const PurchaseModule = (() => {
     // AI 임시 전표를 확인하던 중이면, 정식 저장에 성공한 뒤 그 임시 전표를 지운다
     bindSaveButton(document.getElementById('pu-save-btn'), save, () => {
       const draftId = pendingDraftId;
+      const orderId = pendingOrderId;
+      const receipt = lastReceipt;
+      lastReceipt = null;
       closePanel();
+      if (orderId && receipt && typeof OrderModule !== "undefined") OrderModule.applyReceipt(orderId, receipt); // 발주서에 입고 수량 표시
       if (draftId && typeof AiDrafts !== "undefined") AiDrafts.draftConfirmed(draftId);
     });
     document.getElementById('pu-cancel-btn').addEventListener('click', closePanel);
@@ -302,6 +306,7 @@ const PurchaseModule = (() => {
 
   function resetForm() {
     pendingDraftId = null;
+    pendingOrderId = null;
     document.getElementById('pu-date').value = todayStr();
     CustomersModule.setSearchableSelectValue('pu-vendor-name', 'pu-vendor', '');
     document.getElementById('pu-invno').value = '';
@@ -331,6 +336,32 @@ const PurchaseModule = (() => {
     recalcTotal();
     openPanel();
     document.getElementById(d.partnerId ? 'pu-date' : 'pu-vendor-name').focus();
+  }
+
+  /** 발주서(order.js)의 「입고 잡기」 — 남은 수량이 채워진 새 매입 입력 화면을 연다.
+   * 들어온 만큼만 수량을 고치고(안 들어온 줄은 지우고) 저장하면, 발주서에 그만큼만 입고로 잡힌다.
+   * 해외 발주서는 외화 단가라 원화 단가를 비워 둔다 — 사람이 넣는다. */
+  let pendingOrderId = null;
+  let lastReceipt = null;
+  function startFromOrder(o, lines) {
+    resetForm();
+    CustomersModule.setSearchableSelectValue('pu-vendor-name', 'pu-vendor', o.vendorId || '');
+    if (!o.vendorId) document.getElementById('pu-vendor-name').value = o.vendor || '';
+    document.getElementById('pu-memo').value = o.docNo ? '발주 ' + o.docNo : '';
+    document.getElementById('pu-items-container').innerHTML = '';
+    const won = (o.cur || 'KRW') === 'KRW';
+    lines.forEach((it) => {
+      addRow({ item: it.item, spec: it.spec, qty: it.remain, unitPrice: won ? it.unitPrice : 0 });
+      const tr = document.getElementById('pu-items-container').lastElementChild;
+      tr.dataset.orderLine = it.lid;
+      if (!won) tr.querySelector('.ri-hint').textContent = `발주 단가 ${o.cur} ${rawNum(it.unitPrice).toLocaleString(undefined, { minimumFractionDigits: 2 })} — 원화 단가를 넣으세요`;
+    });
+    document.getElementById('pu-panel-title').textContent = '발주 → 입고 (' + (o.docNo || '') + ')';
+    pendingOrderId = o.id;
+    document.querySelectorAll('#pu-items-container .sl-item-row').forEach((r) => recalcRow(r));
+    recalcTotal();
+    openPanel();
+    document.getElementById('pu-date').focus();
   }
 
   /** 품목 화면에서 새 품목 저장 직후 "매입 등록"을 고르면 호출 — 새 전표 창을 열고
@@ -383,11 +414,14 @@ const PurchaseModule = (() => {
       .map((el) => ({
         item: el.querySelector('.ri-item').value.trim(),
         spec: el.querySelector('.ri-spec').value.trim(),
+        orderLine: el.dataset.orderLine || '',
         ...rowValues(el)
       }))
       .filter((r) => r.item);
 
     if (!itemRows.length) { alert('품목을 최소 1개 이상 입력하세요'); return false; }
+    if (pendingOrderId && itemRows.some((r) => !r.price)
+      && !confirm('단가가 0인 줄이 있습니다. 재고 금액이 0원으로 잡힙니다.\n그대로 저장할까요?')) return false;
 
     const vendor = CustomersModule.getCache().find((c) => c.id === vendorId)
       || { name: document.getElementById('pu-vendor-name').value.trim() }; // 방금 새로 등록한 공급업체(목록 갱신 전)
@@ -435,6 +469,10 @@ const PurchaseModule = (() => {
       alert('저장 중 오류가 발생했습니다: ' + err.message);
       console.error('[저장 실패]', err);
       return false;
+    }
+    if (pendingOrderId) {
+      lastReceipt = { date, purchaseDocNo: docNo,
+        lines: itemRows.filter((r) => r.orderLine && r.qty > 0).map((r) => ({ lid: r.orderLine, qty: r.qty })) };
     }
     await applyAndRecalc(removedIds, addedRows, removedProductIds.concat(addedRows.map((r) => r.productId)));
     return true;
@@ -619,7 +657,7 @@ const PurchaseModule = (() => {
     updateListeners.forEach((cb) => cb(cache));
   }
 
-  return { init, startListening, getCache, onUpdate, refreshVendorOptions, refreshItemDatalist, showDetailPanel, clearData, startNewWithItem, startFromDraft };
+  return { init, startListening, getCache, onUpdate, refreshVendorOptions, refreshItemDatalist, showDetailPanel, clearData, startNewWithItem, startFromDraft, startFromOrder };
 })();
 
 window.PurchaseModule = PurchaseModule;
