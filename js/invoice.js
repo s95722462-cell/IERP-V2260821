@@ -223,6 +223,21 @@ const InvoiceModule = (() => {
      'sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk']
   ];
   let pdfLibsPromise = null;
+  /** 이미지 저장에는 그림 라이브러리(html2canvas)만 있으면 된다. PDF 라이브러리까지 받지 않는다. */
+  let canvasLibPromise = null;
+  function loadCanvasLib() {
+    if (window.html2canvas) return Promise.resolve();
+    if (canvasLibPromise) return canvasLibPromise;
+    const [src, sri] = PDF_LIBS[0];
+    canvasLibPromise = new Promise((ok, fail) => {
+      const el = document.createElement('script');
+      el.src = src; el.integrity = sri; el.crossOrigin = 'anonymous';
+      el.onload = ok; el.onerror = () => fail(new Error('이미지 라이브러리를 불러오지 못했습니다'));
+      document.head.appendChild(el);
+    }).catch((e) => { canvasLibPromise = null; throw e; });
+    return canvasLibPromise;
+  }
+
   function loadPdfLibs() {
     if (window.html2canvas && window.jspdf) return Promise.resolve();
     if (pdfLibsPromise) return pdfLibsPromise;
@@ -304,6 +319,57 @@ const InvoiceModule = (() => {
     } finally {
       btn.disabled = false; btn.textContent = label;
     }
+  }
+
+  // ── 이미지(PNG) 저장 / 공유 ─────────────────────────────────
+  /** 도장 그림의 흰 바탕을 투명하게 바꾼다. 화면·인쇄는 CSS(mix-blend-mode)가 흰 바탕을 지워 주지만
+   * html2canvas 는 그걸 그리지 못해, 노란 칸 위에 흰 네모가 남는다. */
+  async function clearStampBg(img) {
+    try {
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const d = ctx.getImageData(0, 0, c.width, c.height);
+      for (let i = 0; i < d.data.length; i += 4) {
+        const a = 255 - Math.min(d.data[i], d.data[i + 1], d.data[i + 2]);   // 흴수록 투명
+        if (!a) { d.data[i + 3] = 0; continue; }
+        for (let k = 0; k < 3; k++) d.data[i + k] = Math.round(255 - (255 - d.data[i + k]) * 255 / a);
+        d.data[i + 3] = Math.round(d.data[i + 3] * a / 255);
+      }
+      ctx.putImageData(d, 0, 0);
+      img.src = c.toDataURL('image/png');
+      await img.decode();
+    } catch (e) { console.warn('[도장 바탕 지우기 실패]', e); }   // 실패해도 원래 도장으로 그린다
+  }
+
+  /** 문서를 PNG 한 장으로 만든다. 휴대폰은 공유 시트(위챗·카톡·사진), PC 는 파일로 내려받는다. */
+  async function exportImage(html, fileBase) {
+    const base = safeName(fileBase) || todayStr();
+    await loadCanvasLib();
+    const box = document.createElement('div');
+    box.className = 'inv-capture';
+    box.innerHTML = `<div class="inv-preview-sheet">${html}</div>`;
+    document.body.appendChild(box);
+    let blob;
+    try {
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      await Promise.all([...box.querySelectorAll('.po-stamp, .qt-stamp')].map(clearStampBg));
+      const full = await window.html2canvas(box.firstElementChild, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false });
+      blob = await new Promise((ok) => trimBottom(full).toBlob(ok, 'image/png'));
+    } finally { box.remove(); }
+    if (!blob) throw new Error('그림을 만들지 못했습니다');
+    const name = base + '.png';
+    const file = new File([blob], name, { type: 'image/png' });
+    if (isMobilePrint() && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }   // 공유가 막히면 아래에서 파일로 받는다
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
   function closePreview() {
@@ -424,7 +490,7 @@ const InvoiceModule = (() => {
     present(html);
   }
 
-  return { generate, exportExcel, presentDoc, isMobilePrint };
+  return { generate, exportExcel, presentDoc, exportImage, isMobilePrint };
 })();
 
 window.InvoiceModule = InvoiceModule;

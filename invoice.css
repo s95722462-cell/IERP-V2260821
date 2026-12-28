@@ -38,6 +38,17 @@
   }
 }
 
+/* 이미지 저장(invoice.js exportImage)이 그리는 동안만 화면 밖에 잠깐 놓인다 */
+.inv-capture { position: fixed; left: -10000px; top: 0; color: #000; }
+.inv-capture .inv-preview-sheet { box-shadow: none; }
+/* html2canvas 는 합친 테두리(collapse)를 이웃 칸마다 따로 그려 선이 두 겹이 된다 → 칸마다 오른쪽·아래만 그린다 */
+.inv-capture .po-table { border-collapse: separate; border-spacing: 0; }
+.inv-capture .po-table th, .inv-capture .po-table td { border-width: 0 1px 1px 0; }
+.inv-capture .po-table th { border-top-width: 1px; }
+.inv-capture .po-table th:first-child, .inv-capture .po-table tbody td:first-child { border-left-width: 1px; }
+.inv-capture .po-table tfoot td:nth-child(2), .inv-capture .po-table tfoot td:nth-child(3) { border-left: none; }
+.inv-capture .po-table tfoot td:first-child { border-right: 1px solid #222; }
+
 @media print {
   .inv-preview-bar { display: none !important; }
   .inv-preview-sheet { zoom: 1 !important; transform: none !important; } /* 미리보기 축소 배율이 인쇄에 섞이지 않게 */

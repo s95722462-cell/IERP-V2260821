@@ -695,6 +695,7 @@ const OrderModule = (() => {
       <div class="btn-row" style="margin-top:12px;align-items:center">
         <button class="ls-btn-primary" id="po-detail-receive" style="width:auto"${left ? '' : ' disabled'} title="남은 수량이 채워진 매입 입력 화면을 엽니다. 들어온 만큼만 수량을 고쳐 저장하면 나머지는 남습니다.">입고 잡기</button>
         <button id="po-detail-print" style="width:auto">발주서 인쇄 · PDF</button>
+        <button id="po-detail-image" style="width:auto" title="발주서를 그림(PNG)으로 저장합니다. 위챗·카톡으로 보낼 때 씁니다.">이미지로 저장</button>
         <button id="po-detail-copy" style="width:auto" title="같은 공급업체·품목으로 오늘 날짜 새 발주서를 엽니다">이 발주서 복사</button>
         ${stampUrl ? '<label style="font-size:12.5px;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="po-detail-stamp" checked> 도장 찍기</label>' : ''}
       </div>
@@ -702,6 +703,7 @@ const OrderModule = (() => {
     p.style.display = 'block';
     el('po-detail-receive').addEventListener('click', () => toPurchase(id));
     el('po-detail-print').addEventListener('click', () => printOrder(id));
+    el('po-detail-image').addEventListener('click', (e) => saveImage(id, e.currentTarget));
     el('po-detail-copy').addEventListener('click', () => startCopy(id));
     el('po-detail-close').addEventListener('click', hideDetail);
     p.querySelectorAll('button[data-undo]').forEach((b) => b.addEventListener('click', () => undoReceipt(id, b.getAttribute('data-undo'))));
@@ -873,16 +875,34 @@ const OrderModule = (() => {
       </div>`;
   }
 
-  function printOrder(idOrOrder) {
-    const o = typeof idOrOrder === 'string' ? cache.find((r) => r.id === idOrOrder) : idOrOrder;
-    if (!o) return;
+  /** 발주서 한 장의 양식과 파일 이름. 인쇄·PDF 와 이미지 저장이 같은 것을 쓴다. */
+  function docOf(o) {
     const co = company();
     const vendor = CustomersModule.getCache().find((c) => c.id === o.vendorId) || { name: o.vendor };
     const box = el('po-detail-stamp');
     const withStamp = !(box && openDetailId === o.id && !box.checked);
-    const html = o.kind === 'overseas' ? buildOverseas(o, co, withStamp) : buildDomestic(o, co, vendor, withStamp);
-    // 파일 이름: 공급업체_PO_GS20261222-01 / 공급업체_발주서GS20261222-01
-    InvoiceModule.presentDoc(html, `${o.vendor || ''}_${o.kind === 'overseas' ? 'PO_' : '발주서'}${o.docNo || ''}`);
+    return {
+      html: o.kind === 'overseas' ? buildOverseas(o, co, withStamp) : buildDomestic(o, co, vendor, withStamp),
+      // 파일 이름: 공급업체_PO_GS20261222-01 / 공급업체_발주서GS20261222-01
+      name: `${o.vendor || ''}_${o.kind === 'overseas' ? 'PO_' : '발주서'}${o.docNo || ''}`
+    };
+  }
+
+  function printOrder(idOrOrder) {
+    const o = typeof idOrOrder === 'string' ? cache.find((r) => r.id === idOrOrder) : idOrOrder;
+    if (!o) return;
+    const d = docOf(o);
+    InvoiceModule.presentDoc(d.html, d.name);
+  }
+
+  async function saveImage(id, btn) {
+    const o = cache.find((r) => r.id === id);
+    if (!o) return;
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = '이미지 만드는 중…';
+    try { const d = docOf(o); await InvoiceModule.exportImage(d.html, d.name); }
+    catch (e) { alert('이미지를 만들지 못했습니다: ' + (e && e.message ? e.message : e) + '\n인터넷 연결을 확인한 뒤 다시 눌러 주세요.'); }
+    finally { btn.disabled = false; btn.textContent = label; }
   }
 
   function getCache() { return cache; }

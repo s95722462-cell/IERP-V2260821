@@ -2298,6 +2298,16 @@ test('해외 발주서: 영문 양식·외화 소수 단가, 나눠 입고하면
   await expect(doc.locator('.po-total')).toHaveText('$3,659.50');
   await expect(doc.locator('tbody tr')).toHaveCount(20);
 
+  // 이미지로 저장 — PNG 한 장, 파일 이름은 PDF 와 같고, 그리느라 놓았던 임시 칸은 남지 않는다
+  const [png] = await Promise.all([page.waitForEvent('download'), page.click('#po-detail-image')]);
+  expect(png.suggestedFilename()).toBe('PEAK INDUSTRY LIMITED_PO_' + o.docNo + '.png');
+  const pngBuf = fs.readFileSync(await png.path());
+  expect(pngBuf.subarray(1, 4).toString()).toBe('PNG');
+  expect(pngBuf.readUInt32BE(16)).toBeGreaterThan(1500);      // A4 폭의 2배
+  await expect(page.locator('.inv-capture')).toHaveCount(0);
+  await expect(page.locator('#po-detail-image')).toHaveText('이미지로 저장');
+  expect(await page.evaluate(() => window.__printed)).toBe(1); // 인쇄 창은 뜨지 않는다
+
   // 1차 입고: 13개 중 5개만, 둘째 줄은 아직 안 들어와서 지운다
   await page.click('#po-detail-receive');
   await expect(page.locator('#pu-panel-title')).toHaveText('발주 → 입고 (' + o.docNo + ')');
