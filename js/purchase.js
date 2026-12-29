@@ -490,7 +490,11 @@ const PurchaseModule = (() => {
    * recalcProduct는 값이 실제로 달라진 문서만 저장한다.
    */
   async function applyAndRecalc(removedIds, addedRows, productIds) {
-    cache = cache.filter((r) => !removedIds.includes(r.id)).concat(addedRows);
+    // 저장이 끝나기 전에 실시간 알림이 먼저 와서 새 줄이 이미 cache 에 들어와 있을 수 있다.
+    // 그대로 또 붙이면 같은 줄이 두 번 잡혀 화면의 품목·재고가 두 배로 보이고 FIFO 원가도 틀어진다.
+    const kept = cache.filter((r) => !removedIds.includes(r.id));
+    const have = new Set(kept.map((r) => r.id));
+    cache = kept.concat(addedRows.filter((r) => !have.has(r.id)));
     const ids = Array.from(new Set(productIds.filter(Boolean)));
     const failed = [];
     for (const pid of ids) {

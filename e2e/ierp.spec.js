@@ -619,6 +619,42 @@ test('매입 단가를 수정하면 그 매입을 쓴 매출원가·재고금액
   await expect(page.locator('#stock-kpis')).toContainText('₩3,000');
 });
 
+test('매입 전표를 고친 직후에도 줄이 두 번 잡히지 않는다 (실시간 알림이 저장 완료보다 먼저 온 경우)', async ({ page }) => {
+  await boot(page);
+  await addCustomer(page, '공급사A');
+  await addCustomer(page, '고객B');
+  await addProduct(page, { name: '센서', spec: 'S-100', price: 0, init: 0 });
+  await addPurchase(page, { vendor: '공급사A', date: today(), item: '센서 (S-100)', qty: 5, price: 1000 });
+  await addSale(page, { buyer: '고객B', date: today(), item: '센서 (S-100)', qty: 8, price: 2000 }); // 산 것보다 많이 팜
+
+  // 실제 Firestore 처럼: 저장 약속이 끝나기 전에 실시간 알림이 먼저 도착하게 한다
+  await page.evaluate(() => {
+    const orig = window.batchWrite;
+    window.batchWrite = async (ops) => { await orig(ops); await new Promise((r) => setTimeout(r, 200)); };
+  });
+  await nav(page, 'purchase');
+  await page.locator('#pu-list-card button[data-act="edit"]').first().click();
+  await page.locator('#pu-items-container .ri-price').first().fill('1500');
+  // 저장 뒤 마지막 실시간 알림이 화면을 바로잡기 전의 목록을 잡아 둔다
+  await page.evaluate(() => {
+    window.__maxDup = 0;
+    const orig = FifoEngine.recalcProduct;
+    FifoEngine.recalcProduct = async (...a) => {
+      const c = PurchaseModule.getCache();
+      window.__maxDup = Math.max(window.__maxDup, c.length - new Set(c.map((r) => r.id)).size);
+      return orig(...a);
+    };
+  });
+  await page.click('#pu-save-btn');
+  await expect(page.locator('#pu-panel-bg')).toBeHidden();
+  expect(await page.evaluate(() => window.__maxDup)).toBe(0);
+  const pur = await dump(page, 'purchases');
+  expect(pur).toHaveLength(1);
+  expect(pur[0].remainingQty).toBe(0);
+  const stock = await page.evaluate(() => StockModule.computeStock().find((s) => s.spec === 'S-100').current);
+  expect(stock).toBe(-3);
+});
+
 test('이미 출고된 매입을 삭제하면 경고 후 매출원가가 추정치로 재계산된다', async ({ page }) => {
   const dialogs = await boot(page);
   await addCustomer(page, '공급사A');
