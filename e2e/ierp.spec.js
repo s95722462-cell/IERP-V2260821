@@ -2299,12 +2299,11 @@ test('해외 발주서: 영문 양식·외화 소수 단가, 나눠 입고하면
   await page.fill('#po-trade', 'EXW Price');
   await page.fill('#po-ship', 'FEDEX');
   let r = page.locator('#po-items-container .sl-item-row').nth(0);
-  await r.locator('.ri-brand').fill('MITSUBISHI');
+  await expect(page.locator('#po-items-container .ri-brand')).toHaveCount(0);     // Brand 칸은 없고 품목명 칸을 쓴다
   await fillTxRow(page, 'po', 0, { item: 'MR-J4', qty: 13, price: '191.5' });
   await page.click('#po-add-row-btn');
   await fillTxRow(page, 'po', 1, { item: '서보모터', qty: 10, price: 117 });
   await expect(page.locator('#po-items-container .ri-spec').nth(1)).toHaveValue('HG-KR43');
-  await expect(page.locator('#po-items-container .ri-brand').nth(1)).toHaveValue('MITSUBISHI');   // Brand 는 윗줄 것을 따라간다
   await expect(page.locator('#po-doc-totals')).toHaveText('Amount $3,659.50 (USD · 부가세 없음)');
   await page.click('#po-save-btn');
   await expect(page.locator('#po-panel-bg')).toBeHidden();
@@ -2314,7 +2313,7 @@ test('해외 발주서: 영문 양식·외화 소수 단가, 나눠 입고하면
   expect(o.docNo).toBe('GS' + today().replace(/-/g, '') + '-01');
   expect([o.kind, o.cur, o.subtotal, o.vat, o.total, o.status]).toEqual(['overseas', 'USD', 3659.5, 0, 3659.5, '']);
   expect(o.items.map((x) => [x.brand, x.item, x.spec, x.qty, x.unitPrice, !!x.productId])).toEqual(
-    [['MITSUBISHI', 'MR-J4', '70B', 13, 191.5, true], ['MITSUBISHI', '서보모터', 'HG-KR43', 10, 117, true]]);
+    [['', 'MR-J4', '70B', 13, 191.5, true], ['', '서보모터', 'HG-KR43', 10, 117, true]]);
   expect((await dump(page, 'purchases')).length).toBe(0);     // 장부에는 아무것도 없다
   expect(await stockOf(page, 'MR-J4')).toBe(0);
 
@@ -2328,7 +2327,9 @@ test('해외 발주서: 영문 양식·외화 소수 단가, 나눠 입고하면
   await expect(doc.locator('.po-from')).toContainText('TEST TRADING CO.,Ltd');
   await expect(doc.locator('.po-from')).toContainText('Tester Kim');
   await expect(doc.locator('.po-addr')).toHaveText('#1, Test-ro, Gumi-si, Republic of Korea');
-  await expect(doc.locator('tbody tr').nth(0)).toContainText('MR-J4 70B');
+  await expect(doc.locator('thead th').nth(1)).toHaveText('Item');
+  await expect(doc.locator('tbody tr').nth(0).locator('td').nth(1)).toHaveText('MR-J4');   // 품목명과 규격은 칸을 나눠 찍는다
+  await expect(doc.locator('tbody tr').nth(0).locator('td').nth(2)).toHaveText('70B');
   await expect(doc.locator('tbody tr').nth(1)).toContainText('HG-KR43');           // 품목명이 한글이면 규격만 찍힌다
   await expect(doc.locator('tbody tr').nth(1)).not.toContainText('서보모터');
   await expect(doc.locator('.po-total')).toHaveText('$3,659.50');
@@ -2384,7 +2385,7 @@ test('해외 발주서: 영문 양식·외화 소수 단가, 나눠 입고하면
   await expect(page.locator('#po-pay')).toHaveValue('T/T IN ADVANCE');             // 조건은 지난 해외 발주서 것
   await fillTxRow(page, 'po', 0, { item: 'MR-J4', qty: 2 });
   await expect(page.locator('#po-items-container .ri-hint').first()).toContainText('다른 곳: PEAK INDUSTRY LIMITED $191.50');
-  await expect(page.locator('#po-items-container .ri-brand').first()).toHaveValue('MITSUBISHI');
+  await expect(page.locator('#po-items-container .ri-item').first()).toHaveValue('MR-J4');
   await page.locator('#po-items-container .ri-price').first().fill('300');
   await page.click('#po-save-btn');
   await expect(page.locator('#po-panel-bg')).toBeHidden();

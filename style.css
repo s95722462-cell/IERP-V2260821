@@ -586,7 +586,6 @@ body.ai-open .ai-fab { display: none; }
 @media print { #ai-root { display: none !important; } }
 
 /* ───── 발주서 입력 (order.js) — 국내/해외에 따라 칸을 숨긴다 ───── */
-.po-items-table th.c-brand { width: 120px; }
 .po-items-table th.c-note { width: 130px; }
 #po-panel-bg:not(.po-is-os) .po-os { display: none; }
 #po-panel-bg.po-is-os .po-dm { display: none; }

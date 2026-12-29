@@ -95,7 +95,7 @@ const OrderModule = (() => {
           <table class="sl-items-table po-items-table">
             <thead>
               <tr>
-                <th class="c-no">No.</th><th class="c-brand po-os">Brand</th><th class="c-item">품목명</th><th class="c-spec">규격</th>
+                <th class="c-no">No.</th><th class="c-item">품목명</th><th class="c-spec">규격</th>
                 <th class="c-qty">수량</th><th class="c-price">단가</th>
                 <th class="c-sub">금액</th><th class="c-note">비고</th><th class="c-del"></th>
               </tr>
@@ -282,7 +282,7 @@ const OrderModule = (() => {
       if ((o.cur || 'KRW') !== cur || o.id === editingId) return;
       (o.items || []).forEach((it) => {
         if (it.item !== name || (it.spec || '') !== (spec || '') || !rawNum(it.unitPrice)) return;
-        const rec = { price: rawNum(it.unitPrice), date: o.date, vendor: o.vendor, brand: it.brand || '' };
+        const rec = { price: rawNum(it.unitPrice), date: o.date, vendor: o.vendor };
         if (o.vendorId === vendorId) { if (!mine) mine = rec; } else if (!others.has(o.vendorId)) others.set(o.vendorId, rec);
       });
     });
@@ -303,19 +303,10 @@ const OrderModule = (() => {
       from = last ? `최근 매입 단가 (${md(last.date)})` : '기준단가';
     }
     tr.querySelector('.ri-price').value = money(price, cur);
-    const brandIn = tr.querySelector('.ri-brand');
-    if (brandIn && !brandIn.value.trim()) brandIn.value = (mine && mine.brand) || (others[0] && others[0].brand) || lastBrand();
     const oth = others.slice(0, 2).map((o) => `${escapeHtml(o.vendor || '')} ${sym(cur)}${money(o.price, cur)} (${md(o.date)})`).join(' · ');
     tr.querySelector('.ri-hint').innerHTML = [from ? `<span class="eu-recent">● ${escapeHtml(from)}</span>` : (cur === 'KRW' ? '' : '지난 발주 단가 없음'),
       oth ? `다른 곳: ${oth}` : ''].filter(Boolean).join(' · ');
     recalcRow(tr);
-  }
-
-  function lastBrand() {
-    const rows = Array.from(document.querySelectorAll('#po-items-container .ri-brand')).map((x) => x.value.trim()).filter(Boolean);
-    if (rows.length) return rows[rows.length - 1];
-    const o = cache.find((x) => (x.items || []).some((it) => it.brand));
-    return o ? o.items.find((it) => it.brand).brand : '';
   }
 
   // ── 품목 줄 ───────────────────────────────────────────────
@@ -327,9 +318,9 @@ const OrderModule = (() => {
     tr.className = 'sl-item-row';
     tr.setAttribute('data-rowkey', key);
     tr.dataset.lid = data?.lid || '';
+    tr.dataset.brand = data?.brand || '';      // 예전 발주서의 Brand 값은 화면에 없어도 지우지 않고 그대로 둔다
     tr.innerHTML = `
       <td><span class="ri-no"></span></td>
-      <td class="po-os"><input class="ri-brand" placeholder="Brand" value="${escapeHtml(data?.brand || '')}"></td>
       <td><input class="ri-item" placeholder="품목명" value="${escapeHtml(data?.item || '')}"></td>
       <td><input class="ri-spec" placeholder="규격" value="${escapeHtml(data?.spec || '')}"><div class="ri-hint"></div></td>
       <td><input class="ri-qty" type="number" value="${rawNum(data?.qty ?? 1)}"></td>
@@ -567,7 +558,7 @@ const OrderModule = (() => {
       const v = rowValues(r);
       const product = ProductsModule.findByNameSpec(item, spec);
       return {
-        lid: r.dataset.lid || genId(), brand: kind === 'overseas' ? r.querySelector('.ri-brand').value.trim() : '',
+        lid: r.dataset.lid || genId(), brand: kind === 'overseas' ? (r.dataset.brand || '') : '',
         item, spec, qty: v.qty, unit: (product && product.unit) || 'EA', unitPrice: v.price,
         note: r.querySelector('.ri-note').value.trim(), productId: product ? product.id : '',
         received: rawNum(r.dataset.received)
@@ -677,7 +668,6 @@ const OrderModule = (() => {
       </div>
       ${TableEngine.renderStaticTable([
         { key: '__no', label: 'No.', align: 'center' },
-        ...(os ? [{ key: 'brand', label: 'Brand' }] : []),
         { key: 'item', label: '품목명' },
         { key: 'spec', label: '규격' },
         { key: 'qty', label: '발주', align: 'right', render: (v) => fmtNum(v) },
@@ -747,10 +737,9 @@ const OrderModule = (() => {
 
   // ── 발주서 양식 ───────────────────────────────────────────
 
-  /** 영문 발주서의 Specification 칸: 품목명이 한글이면 규격만, 아니면 품목명 + 규격. */
-  function specText(it) {
-    if (/[가-힣]/.test(it.item || '') && it.spec) return it.spec;
-    return lineName(it);
+  /** 영문 발주서의 Item 칸(품목명). 한글 품목명은 규격이 있으면 찍지 않는다. */
+  function itemText(it) {
+    return /[가-힣]/.test(it.item || '') && it.spec ? '' : (it.item || '');
   }
 
   function buildOverseas(o, co, withStamp) {
@@ -781,14 +770,14 @@ const OrderModule = (() => {
         </div>
         <div class="po-addr">${escapeHtml(o.place || co.addrEn || '')}</div>
         <table class="po-table">
-          <colgroup><col style="width:13mm"><col style="width:25mm"><col><col style="width:18mm"><col style="width:23mm"><col style="width:25mm"><col style="width:33mm"></colgroup>
-          <thead><tr><th>No.</th><th>Brand</th><th>Specification</th><th>Q'ty</th><th>Unit Price</th><th>Amount</th><th>Note</th></tr></thead>
+          <colgroup><col style="width:13mm"><col style="width:38mm"><col><col style="width:18mm"><col style="width:23mm"><col style="width:25mm"><col style="width:33mm"></colgroup>
+          <thead><tr><th>No.</th><th>Item</th><th>Specification</th><th>Q'ty</th><th>Unit Price</th><th>Amount</th><th>Note</th></tr></thead>
           <tbody>
             ${items.map((it, i) => `
               <tr>
                 <td>${i + 1}</td>
-                <td class="l">${escapeHtml(it.brand || '')}</td>
-                <td class="l">${escapeHtml(specText(it))}</td>
+                <td class="l">${escapeHtml(itemText(it))}</td>
+                <td class="l">${escapeHtml(it.spec || '')}</td>
                 <td>${fmtNum(it.qty)}</td>
                 <td class="r">${m(it.unitPrice)}</td>
                 <td class="r">${m(rawNum(it.qty) * rawNum(it.unitPrice))}</td>
