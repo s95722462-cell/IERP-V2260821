@@ -7,7 +7,7 @@
     "node": "22"
   },
   "scripts": {
-    "test": "node --test test/connector.test.js",
+    "test": "node --test test/connector.test.js test/scan.test.js",
     "test:emu": "firebase emulators:exec --only firestore --project demo-ierp \"node --test test/firestore.emu.test.js\""
   },
   "dependencies": {

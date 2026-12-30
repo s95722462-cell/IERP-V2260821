@@ -15,7 +15,7 @@ function memoryStore(seed) {
     async listProducts(a, b) { return Object.entries(col(s.products, a, b)).map(([id, d]) => ({ id, ...d })); },
     async listStockSources(a, b) {
       const all = (root) => Object.entries(col(root, a, b)).map(([id, d]) => ({ id, ...d }));
-      return { products: all(s.products), purchases: all(s.purchases), sales: all(s.sales) };
+      return { products: all(s.products), purchases: all(s.purchases), sales: all(s.sales), drafts: all(s.drafts) };
     },
     async listDrafts(a, b) { return Object.entries(col(s.drafts, a, b)).map(([id, d]) => ({ id, ...d })).sort((x, y) => y.createdAt - x.createdAt); },
     async getDraft(a, b, id) { const d = col(s.drafts, a, b)[id]; return d ? { id, ...d } : null; },
@@ -36,7 +36,7 @@ function memoryStore(seed) {
 // 재고 계산에 필요한 칸만 읽는다 (functions/lib/stock-calc.js 가 쓰는 칸). 거래처·금액·메모 칸은 가져오지 않는다.
 const STOCK_FIELDS = {
   products: ['code', 'name', 'spec', 'alias', 'unit', 'initStock', 'initStockRemaining', 'safeStock', 'price'],
-  lines: ['productId', 'item', 'spec', 'qty', 'date', 'legacy', 'remainingQty', 'unitPrice']
+  lines: ['productId', 'item', 'spec', 'qty', 'date', 'legacy', 'remainingQty', 'unitPrice', 'draftId']
 };
 
 /** 운영용. iERP 자료는 읽기만(거래처·품목·재고 계산용 매입·매출 줄), 쓰기는 aiDrafts 와 연결 정보(mcp*)뿐이다. */
@@ -52,12 +52,13 @@ function firestoreStore(db, FieldValue) {
     async listCustomers(a, b) { return rows(await co(a, b, 'customers').select('name').get()); },
     async listProducts(a, b) { return rows(await co(a, b, 'products').select('name', 'spec', 'alias').get()); },
     async listStockSources(a, b) {
-      const [p, pu, sa] = await Promise.all([
+      const [p, pu, sa, dr] = await Promise.all([
         co(a, b, 'products').select(...STOCK_FIELDS.products).get(),
         co(a, b, 'purchases').select(...STOCK_FIELDS.lines).get(),
-        co(a, b, 'sales').select(...STOCK_FIELDS.lines.filter((f) => f !== 'remainingQty' && f !== 'unitPrice')).get()
+        co(a, b, 'sales').select(...STOCK_FIELDS.lines.filter((f) => f !== 'remainingQty' && f !== 'unitPrice')).get(),
+        co(a, b, 'aiDrafts').select('source', 'kind', 'items').get() // 휴대폰 스캔 입출고
       ]);
-      return { products: rows(p), purchases: rows(pu), sales: rows(sa) };
+      return { products: rows(p), purchases: rows(pu), sales: rows(sa), drafts: rows(dr) };
     },
     async listDrafts(a, b) { return rows(await co(a, b, 'aiDrafts').orderBy('createdAt', 'desc').get()); },
     async getDraft(a, b, id) { const d = await one(co(a, b, 'aiDrafts').doc(id)); return d ? { id, ...d } : null; },

@@ -509,7 +509,7 @@ const SalesModule = (() => {
     document.getElementById('sl-memo').value = d.memo || '';
     document.getElementById('sl-items-container').innerHTML = '';
     (d.items || []).forEach((it) => addRow(it));
-    document.getElementById('sl-panel-title').textContent = 'AI 임시 전표 확인 (매출)';
+    document.getElementById('sl-panel-title').textContent = d.scan ? '스캔 출고 확인 (매출)' : 'AI 임시 전표 확인 (매출)';
     pendingDraftId = d.id;
     document.querySelectorAll('#sl-items-container .sl-item-row').forEach((r) => recalcRow(r));
     recalcTotal();
@@ -593,7 +593,7 @@ const SalesModule = (() => {
 
     if (!itemRows.length) { alert('품목을 최소 1개 이상 입력하세요'); return false; }
     // 재고보다 많이 출고하면 한 번 확인 (수정 중이면 이 전표가 이미 뺀 수량은 되돌려서 계산)
-    if (!EntryUI.confirmStock(itemRows, cache.filter((r) => editingIds.includes(r.id)))) return false;
+    if (!EntryUI.confirmStock(itemRows, cache.filter((r) => editingIds.includes(r.id)), pendingDraftId)) return false;
 
     const buyer = CustomersModule.getCache().find((c) => c.id === buyerId)
       || { name: document.getElementById('sl-buyer-name').value.trim() }; // 방금 새로 등록한 거래처(목록 갱신 전)
@@ -641,7 +641,7 @@ const SalesModule = (() => {
           qty: r.qty, unitPrice: r.price,
           subtotal: r.subtotal, vat: r.vat, total: r.total,
           isReturn: r.isReturn,
-          invNo, memo, ...AuditLog.stamp()
+          invNo, memo, ...(pendingDraftId ? { draftId: pendingDraftId } : {}), ...AuditLog.stamp()
         };
 
         // 등록된 품목과 정확히 매칭되면 FIFO로 매출원가를 계산해 같이

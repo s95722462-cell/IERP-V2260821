@@ -323,7 +323,7 @@ const EntryUI = (() => {
 
   // ── 매출 저장 전 재고 확인 ─────────────────────────────────
   /** @param lines [{item, spec, qty}] @param editingRows 수정 중인 기존 줄(재고에서 이미 빠져 있음) */
-  function confirmStock(lines, editingRows) {
+  function confirmStock(lines, editingRows, draftId) {
     const sm = stockMap();
     const need = new Map();
     lines.forEach((l) => {
@@ -334,6 +334,12 @@ const EntryUI = (() => {
     });
     const back = new Map();
     (editingRows || []).forEach((r) => { if (r.productId) back.set(r.productId, (back.get(r.productId) || 0) + rawNum(r.qty)); });
+    // 스캔 출고를 확인하는 중이면 그 수량은 현재고에서 이미 빠져 있다 — 되돌려서 비교한다
+    const own = draftId && StockCalc.pendingScans(AiDrafts.getDrafts(), [], []).find((d) => d.id === draftId && d.kind === 'sale');
+    if (own) own.items.forEach((it) => {
+      const p = ProductsModule.getCache().find((x) => StockCalc.matches(it, x));
+      if (p) back.set(p.id, (back.get(p.id) || 0) + Math.abs(rawNum(it.qty)));
+    });
     const short = [];
     need.forEach(({ p, qty }, id) => {
       if (!sm.has(id)) return;

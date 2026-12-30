@@ -658,3 +658,8 @@ body.perm-viewer .eu-new-btn, body.perm-viewer .eu-fab, body.perm-viewer button[
 .sf-menus-label { font-size: 12px; color: var(--text2); margin-right: 4px; }
 .sf-hidevalue { margin-left: 8px !important; padding-left: 14px; border-left: 1px solid var(--border); }
 .sf-menu-row td { padding-top: 2px !important; background: var(--surface2); }
+
+/* 휴대폰 스캔 입출고 (scan.html) — PC 화면 쪽 표시 */
+.stock-scan-note { font-size: 11px; font-weight: 600; color: var(--amber); white-space: nowrap; }
+.stock-scan-link { float: right; font-size: 13px; font-weight: 600; color: var(--accent); }
+.ai-serials { font-size: 12px; color: var(--text2); margin: 4px 0; }

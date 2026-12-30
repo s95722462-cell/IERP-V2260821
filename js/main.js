@@ -16,15 +16,7 @@
 //   순서를 지키면 그런 사고가 나도 최소한 데이터 연결은 살아있다.)
 // ══════════════════════════════════════════════════════════════
 
-const FIREBASE_CONFIG = {
-  apiKey: 'AIzaSyAQgNQ4kCEFtGiP1JZVs_S5hrrvmGxWbkc',
-  authDomain: 'ierpv2.firebaseapp.com',
-  projectId: 'ierpv2',
-  storageBucket: 'ierpv2.firebasestorage.app',
-  messagingSenderId: '945479692801',
-  appId: '1:945479692801:web:ebeeb989d5975b1f9c4600'
-  // measurementId(Analytics)는 iERP에서 안 쓰므로 제외 — Firestore/Auth에는 필요 없음
-};
+// FIREBASE_CONFIG 는 js/config.js 에 있다 (휴대폰 입출고 scan.html 과 함께 쓴다)
 
 const MENU_ITEMS = [
   { id: 'dashboard', label: '대시보드' },

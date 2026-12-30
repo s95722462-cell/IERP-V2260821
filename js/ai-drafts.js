@@ -8,6 +8,8 @@
 // 거기서 저장해야 정식 전표가 된다 — 전표번호·FIFO 원가·재고 확인은 전부 기존 save() 가 한다.
 //
 // 임시 전표는 따로 떨어진 곳(aiDrafts)에 있어 재고·매출 합계·원장·홈택스 엑셀에 들어가지 않는다.
+// 휴대폰 입출고 화면(scan.html)이 만든 것(source:'scan')도 여기로 들어온다. 물건이 이미 움직인 것이라
+// 재고 수량에는 바로 들어가고(StockCalc), 매출 합계·원장에는 확인·저장한 뒤에 들어간다.
 // 임시 전표가 하나도 없으면 이 화면의 단추·띠는 보이지 않는다(커넥터를 안 쓰는 회사는 달라지는 것이 없다).
 //
 // 데이터 경로: users/{safeId}/companies/{companyId}/aiDrafts/{id}
@@ -21,6 +23,8 @@ const AiDrafts = (function () {
   const PRICE_NOTE = { recent: '최근 거래 단가', base: '품목 기준단가', none: '단가 없음 — 확인 때 넣어 주세요' };
 
   let drafts = [];
+  const updateCbs = [];
+  const isScan = (d) => d.source === 'scan';
   let unsubscribe = null;
   // 한 계정에 회사가 여럿이면 클로드에 말한 회사에 들어간다. 지금 보고 있는 회사가 아닌 곳에
   // 들어간 임시 전표는 건수만 알려 준다(내용은 그 회사로 바꿔야 보인다 — 자료가 섞이지 않게).
@@ -102,7 +106,9 @@ const AiDrafts = (function () {
       date: /^\d{4}-\d{2}-\d{2}$/.test(d.date || '') ? d.date : todayStr(),
       partnerId: partner ? partner.id : '',
       partnerName: partner ? partner.name : String(d.partnerName || ''),
-      memo: String(d.memo || ''), said: String(d.said || '')
+      memo: String(d.memo || ''), said: String(d.said || ''),
+      scan: isScan(d), by: String(d.by || ''),
+      serials: isScan(d) ? (d.items || []).flatMap((it) => it.serials || []) : []
     };
   }
 
@@ -118,6 +124,15 @@ const AiDrafts = (function () {
   }
 
   async function discard(id) {
+    const d = drafts.find((x) => x.id === id);
+    if (d && isScan(d)) {
+      if (!confirm('이 스캔 전표를 버릴까요?\n스캔한 수량이 재고에서 취소되고, 시리얼 기록도 지워집니다.')) return;
+      const sp = path().replace(/aiDrafts$/, 'serialMoves');
+      const n = (d.items || []).reduce((s, it) => s + (it.serials || []).length, 0);
+      await batchWrite([{ type: 'delete', path: path(), id }]
+        .concat(Array.from({ length: n }, (_, i) => ({ type: 'delete', path: sp, id: `${id}_${i}` }))));
+      return;
+    }
     if (!confirm('이 임시 전표를 버릴까요? (장부에는 아무것도 들어가지 않았습니다)')) return;
     await deleteDoc(path(), id);
   }
@@ -140,12 +155,14 @@ const AiDrafts = (function () {
       </tr>`).join('');
     return `
       <div class="ai-card" data-draft="${escapeHtml(d.id)}">
-        <div class="ai-card-top"><span class="ai-tag ai-tag-${d.kind}">AI 임시 · ${KIND_LABEL[d.kind]}</span><span class="ai-dim">${escapeHtml(d.date)}</span></div>
+        <div class="ai-card-top"><span class="ai-tag ai-tag-${d.kind}">${d.scan ? '휴대폰 스캔' : 'AI 임시'} · ${KIND_LABEL[d.kind]}</span><span class="ai-dim">${escapeHtml(d.date)}</span></div>
         ${d.said ? `<div class="ai-said"><span class="ai-dim">내가 한 말</span> ${escapeHtml(d.said)}</div>` : ''}
         <div class="ai-partner">${escapeHtml(d.partnerName || '(거래처 없음)')}${d.partnerId ? '' : ' <span class="ai-warn">등록 안 된 거래처</span>'}</div>
         <table class="ai-items"><thead><tr><th>품목</th><th class="r">수량</th><th class="r">단가</th></tr></thead><tbody>${rows}</tbody></table>
         <div class="ai-total">공급가액 ${fmtNum(sub)} + 부가세 ${fmtNum(vat)} = <b>${fmtNum(sub + vat)}</b></div>
         ${d.memo ? `<div class="ai-dim">비고: ${escapeHtml(d.memo)}</div>` : ''}
+        ${d.scan ? `<div class="ai-dim">${d.by ? '스캔한 사람: ' + escapeHtml(d.by) + ' · ' : ''}재고 수량에는 이미 반영됨</div>` : ''}
+        ${d.serials.length ? `<details class="ai-serials"><summary>시리얼 ${d.serials.length}개 (내부용 — 명세서에 안 나감)</summary>${d.serials.map(escapeHtml).join('<br>')}</details>` : ''}
         <div class="ai-actions">
           <button type="button" class="ls-btn-primary" data-act="confirm">확인</button>
           <button type="button" data-act="discard">버리기</button>
@@ -169,7 +186,7 @@ const AiDrafts = (function () {
       ? `<div class="ai-other" id="ai-other">다른 회사에도 확인을 기다리는 임시 전표가 있습니다: ${elsewhere.map((o) => `<b>${escapeHtml(o.name)}</b> ${o.count}건`).join(', ')}<br><span class="ai-dim">회사를 바꾸면 그 회사의 임시 전표가 보입니다.</span></div>`
       : '';
     b.innerHTML = (n
-      ? `<div class="ai-note ai-lead">클로드에서 만든 임시 전표·견적입니다. 「확인」을 누르면 입력 화면이 열리고, 거기서 저장해야 정식 전표(견적서)가 됩니다. 그 전에는 재고·합계에 들어가지 않습니다.</div>` + drafts.map(cardHtml).join('')
+      ? `<div class="ai-note ai-lead">클로드나 휴대폰 스캔으로 만든 임시 전표·견적입니다. 「확인」을 누르면 입력 화면이 열리고, 거기서 저장해야 정식 전표(견적서)가 됩니다. 그 전에는 재고·합계에 들어가지 않습니다.${drafts.some(isScan) ? ' 다만 휴대폰으로 스캔한 것은 재고 수량에 바로 반영됩니다.' : ''}</div>` + drafts.map(cardHtml).join('')
       : (nOther ? `<div class="ai-note ai-lead">지금 보고 있는 회사에는 확인을 기다리는 임시 전표가 없습니다.</div>` : '')) + otherNote;
     b.querySelectorAll('.ai-card').forEach((card) => {
       const id = card.getAttribute('data-draft');
@@ -185,7 +202,8 @@ const AiDrafts = (function () {
       const host = document.getElementById('panel-' + panel);
       if (!host) return;
       let el = host.querySelector(':scope > .ai-banner');
-      const n = unsubscribe ? drafts.filter((d) => kindOf(d) === kind).length : 0;
+      const mine = unsubscribe ? drafts.filter((d) => kindOf(d) === kind) : [];
+      const n = mine.length, nScan = mine.filter(isScan).length;
       if (!n) { if (el) el.remove(); return; }
       if (!el) {
         el = document.createElement('button');
@@ -196,6 +214,7 @@ const AiDrafts = (function () {
       }
       el.textContent = kind === 'quote'
         ? `AI 임시 견적 ${n}건이 확인을 기다립니다 — 눌러서 보기 (확인·저장해야 견적서가 됩니다)`
+        : nScan ? `임시 ${KIND_LABEL[kind]} 전표 ${n}건(휴대폰 스캔 ${nScan}건)이 확인을 기다립니다 — 눌러서 보기 (스캔분은 재고 수량에 이미 반영, 합계에는 확인·저장한 뒤 들어갑니다)`
         : `AI 임시 ${KIND_LABEL[kind]} 전표 ${n}건이 확인을 기다립니다 — 눌러서 보기 (확인 전에는 아래 목록·재고·합계에 들어가지 않습니다)`;
     });
   }
@@ -205,7 +224,7 @@ const AiDrafts = (function () {
     stopAll();
     unsubscribe = DbEngine.listen(path(), {
       orderBy: { field: 'createdAt', direction: 'desc' },
-      onData: (docs) => { drafts = docs; render(); }
+      onData: (docs) => { drafts = docs; render(); updateCbs.forEach((cb) => cb()); }
     });
     const cur = curCompanyId();
     (getAuthState().companies || []).filter((c) => c.id && c.id !== cur).slice(0, 20).forEach((c) => {
@@ -229,5 +248,5 @@ const AiDrafts = (function () {
     render();
   }
 
-  return { init, startListening, clearData, draftConfirmed, toggle, getDrafts: () => drafts };
+  return { init, startListening, clearData, draftConfirmed, toggle, getDrafts: () => drafts, onUpdate: (cb) => updateCbs.push(cb) };
 })();

@@ -306,6 +306,7 @@ const PurchaseModule = (() => {
 
   function resetForm() {
     pendingDraftId = null;
+    pendingScan = false;
     pendingOrderId = null;
     document.getElementById('pu-date').value = todayStr();
     CustomersModule.setSearchableSelectValue('pu-vendor-name', 'pu-vendor', '');
@@ -322,6 +323,7 @@ const PurchaseModule = (() => {
 
   /** AI 임시 전표(ai-drafts.js)를 입력 화면에 채워 연다. 여기서 저장해야 정식 전표가 된다. */
   let pendingDraftId = null;
+  let pendingScan = false; // 휴대폰 스캔 입고 — 단가를 안 넣고 저장하면 한 번 묻는다
   function startFromDraft(d) {
     resetForm();
     document.getElementById('pu-date').value = d.date || todayStr();
@@ -330,7 +332,8 @@ const PurchaseModule = (() => {
     document.getElementById('pu-memo').value = d.memo || '';
     document.getElementById('pu-items-container').innerHTML = '';
     (d.items || []).forEach((it) => addRow({ ...it, qty: Math.abs(rawNum(it.qty)) }));
-    document.getElementById('pu-panel-title').textContent = 'AI 임시 전표 확인 (매입)';
+    document.getElementById('pu-panel-title').textContent = d.scan ? '스캔 입고 확인 (매입)' : 'AI 임시 전표 확인 (매입)';
+    pendingScan = !!d.scan;
     pendingDraftId = d.id;
     document.querySelectorAll('#pu-items-container .sl-item-row').forEach((r) => recalcRow(r));
     recalcTotal();
@@ -421,7 +424,7 @@ const PurchaseModule = (() => {
       .filter((r) => r.item);
 
     if (!itemRows.length) { alert('품목을 최소 1개 이상 입력하세요'); return false; }
-    if (pendingOrderId && itemRows.some((r) => !r.price)
+    if ((pendingOrderId || pendingScan) && itemRows.some((r) => !r.price)
       && !confirm('단가가 0인 줄이 있습니다. 재고 금액이 0원으로 잡힙니다.\n그대로 저장할까요?')) return false;
 
     const vendor = CustomersModule.getCache().find((c) => c.id === vendorId)
@@ -458,7 +461,7 @@ const PurchaseModule = (() => {
         qty: r.qty, unitPrice: r.price,
         remainingQty: r.qty,
         subtotal: r.subtotal, vat: r.vat, total: r.total,
-        invNo, memo, ...AuditLog.stamp()
+        invNo, memo, ...(pendingDraftId ? { draftId: pendingDraftId } : {}), ...AuditLog.stamp()
       };
       ops.push({ type: 'set', path: path(), id, data });
       addedRows.push({ id, ...data });

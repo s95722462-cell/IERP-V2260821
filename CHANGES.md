@@ -1,5 +1,14 @@
 # 변경 기록
 
+## 2026-12-30 휴대폰 재고 입출고 (scan.html)
+
+- 휴대폰에서 바코드·QR 을 찍어 입고/출고. 카메라, 블루투스 바코드 리더, 손 입력 모두 됨. 로그인·회사는 iERP 와 같음.
+- 「마침」 → 임시 전표(aiDrafts, source:'scan') 1장. 재고 수량에는 바로 반영하고, iERP 에서 확인·저장하면 정식 매입·매출 전표가 된다(두 번 세지 않음: 저장 줄의 draftId).
+- 라벨 ↔ 품목은 처음 한 번 고르면 기억(labelMap). 시리얼은 serialMoves 에만 — 거래명세서에 나가지 않음.
+- 재고 계산은 functions/lib/stock-calc.js 한 곳. **화면과 함께 커넥터(functions)도 배포해야** 클로드의 재고 답이 화면과 같다.
+- 보안 규칙 변경 없음. 인식 라이브러리 vendor/zxing-wasm 3.1.9 (MIT).
+- 시험: e2e/scan.spec.js, functions/test/scan.test.js
+
 ## 2026-12-22 — 클로드 커넥터 재고 조회 (읽기 전용)
 
 작업지시서: 「iERP 커넥터 — 재고 조회 기능 추가」

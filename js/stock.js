@@ -20,7 +20,7 @@ const StockModule = (() => {
     const panel = LayoutShell.registerPanel('stock');
     panel.innerHTML = `
       <div class="card">
-        <div class="card-title">재고현황 <span style="font-weight:400;font-size:12px;color:var(--text2)">— 매출 차감 / 매입 증가 자동 반영</span></div>
+        <div class="card-title">재고현황 <span style="font-weight:400;font-size:12px;color:var(--text2)">— 매출 차감 / 매입 증가 자동 반영</span> <a class="stock-scan-link" id="stock-scan-link" href="scan.html" target="_blank" rel="noopener">휴대폰 입출고 열기</a></div>
         <div class="stock-kpis" id="stock-kpis"></div>
       </div>
       <div class="card" id="stock-list-card" style="margin-top:16px">
@@ -63,7 +63,15 @@ const StockModule = (() => {
 
   function renderCurrent(value, row) {
     const color = row.current <= 0 ? 'var(--red)' : (row.safeStock > 0 && row.current <= row.safeStock ? 'var(--amber)' : 'inherit');
-    return `<span style="color:${color};font-weight:700">${fmtNum(value)}</span>`;
+    return `<span style="color:${color};font-weight:700">${fmtNum(value)}</span>${scanNote(row)}`;
+  }
+
+  /** 휴대폰으로 스캔했지만 아직 정식 전표가 아닌 수량 (현재고에는 이미 들어 있다) */
+  function scanNote(row) {
+    const parts = [];
+    if (row.scanIn) parts.push('입고 ' + fmtNum(row.scanIn));
+    if (row.scanOut) parts.push('출고 ' + fmtNum(row.scanOut));
+    return parts.length ? `<div class="stock-scan-note" title="휴대폰 스캔분 — 임시 전표를 확인·저장하면 정식 전표가 됩니다">스캔 대기 ${parts.join(' · ')}</div>` : '';
   }
 
   function renderStatus(value, row) {
@@ -76,7 +84,7 @@ const StockModule = (() => {
   function computeStock() {
     // 계산 자체는 functions/lib/stock-calc.js 한 곳에 있다 — 클로드 커넥터(get_stock)도 같은 함수를 쓴다.
     // (legacy 줄 제외, productId 또는 품목명+규격으로 맞추기, 재고금액 = FIFO 로 남은 뱃치의 원가 합)
-    return StockCalc.computeStock(ProductsModule.getCache(), PurchaseModule.getCache(), SalesModule.getCache());
+    return StockCalc.computeStock(ProductsModule.getCache(), PurchaseModule.getCache(), SalesModule.getCache(), AiDrafts.getDrafts());
   }
 
   function refresh() {
@@ -107,6 +115,7 @@ const StockModule = (() => {
       ProductsModule.onUpdate(refresh);
       SalesModule.onUpdate(refresh);
       PurchaseModule.onUpdate(refresh);
+      AiDrafts.onUpdate(refresh); // 휴대폰 스캔 입출고
       subscribed = true;
     }
     refresh(); // 이미 로드되어 있는 데이터로 즉시 한 번 계산

@@ -216,6 +216,7 @@ const DashboardModule = (() => {
       PurchaseModule.onUpdate(refresh);
       CustomersModule.onUpdate(refresh);
       ProductsModule.onUpdate(refresh);
+      AiDrafts.onUpdate(refresh); // 휴대폰 스캔 입출고 → 재고부족 품목
       subscribed = true;
     }
     refresh();

@@ -170,7 +170,7 @@ function viewStock(r) {
 
 async function stockRows(store, safeId, companyId) {
   const src = await store.listStockSources(safeId, companyId);
-  return StockCalc.computeStock(src.products, src.purchases, src.sales);
+  return StockCalc.computeStock(src.products, src.purchases, src.sales, src.drafts);
 }
 
 /** 클로드가 준 전표 내용을 저장 형식으로 맞춘다 (js/ai-drafts.js 가 읽는 형식). */
@@ -299,6 +299,7 @@ async function callTool(store, who, name, args, now) {
       const id = str(a.draft_id, 80);
       const cur = id && await store.getDraft(safeId, companyId, id);
       if (!cur) throw new ToolError('그 임시 전표가 없습니다. 이미 확인했거나 버린 것일 수 있습니다.');
+      if (cur.source === 'scan') throw new ToolError('휴대폰 스캔으로 만든 입출고 전표는 재고·시리얼과 묶여 있어 여기서 고치거나 버릴 수 없습니다. iERP 화면에서 해 달라고 안내해 주세요.');
       const [customers, products] = await Promise.all([store.listCustomers(safeId, companyId), store.listProducts(safeId, companyId)]);
       const d = buildDraft(a, customers, products, now);
       if (!d.said) d.said = cur.said || '';
@@ -310,6 +311,7 @@ async function callTool(store, who, name, args, now) {
       const id = str(a.draft_id, 80);
       const cur = id && await store.getDraft(safeId, companyId, id);
       if (!cur) throw new ToolError('그 임시 전표가 없습니다. 이미 확인했거나 버린 것일 수 있습니다.');
+      if (cur.source === 'scan') throw new ToolError('휴대폰 스캔으로 만든 입출고 전표는 재고·시리얼과 묶여 있어 여기서 고치거나 버릴 수 없습니다. iERP 화면에서 해 달라고 안내해 주세요.');
       await store.deleteDraft(safeId, companyId, id);
       return { company: co.name, discarded: id };
     }
