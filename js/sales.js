@@ -110,7 +110,10 @@ const SalesModule = (() => {
             <tbody id="sl-items-container"></tbody>
           </table>
           <datalist id="sl-item-list"></datalist>
+          <div class="sl-row-btns">
           <button type="button" id="sl-add-row-btn" class="sl-add-row-btn">+ 품목 추가</button>
+          <button type="button" id="sl-add-disc-btn" class="sl-add-row-btn" title="전표에서 깎아 줄 금액을 한 줄로 넣습니다">− 할인</button>
+          </div>
 
           <div class="sl-doc-totals" id="sl-doc-totals">공급가액 0 + 부가세(10%) 0 = 합계 0</div>
           <div class="btn-row" style="margin-top:10px">
@@ -139,6 +142,9 @@ const SalesModule = (() => {
     });
     document.getElementById('sl-cancel-btn').addEventListener('click', closePanel);
     document.getElementById('sl-add-row-btn').addEventListener('click', () => addRow());
+    document.getElementById('sl-add-disc-btn').addEventListener('click', () => {
+      addDiscountRow().querySelector('.ri-price').select();
+    });
 
     const itemsContainer = document.getElementById('sl-items-container');
     itemsContainer.addEventListener('input', (e) => {
@@ -147,6 +153,8 @@ const SalesModule = (() => {
       }
     });
     itemsContainer.addEventListener('change', (e) => {
+      const discRow = e.target.closest('.sl-item-discount');
+      if (discRow) { recalcRow(discRow); return; } // 할인 줄은 품목 찾기·반품 처리를 하지 않는다
       // 목록 창(EntryUI)으로 이미 채운 줄은 건드리지 않는다 — "이름 (규격)" 직접 입력만 여기서 처리
       if (e.target.classList.contains('ri-item') && !EntryUI.isFilled(e.target.closest('.sl-item-row'))) onItemPick(e.target.closest('.sl-item-row'));
       if (e.target.classList.contains('ri-spec') && !EntryUI.isFilled(e.target.closest('.sl-item-row'))) { const r = e.target.closest('.sl-item-row'); ProductsModule.pickItemSpec(r); recalcRow(r); }
@@ -381,6 +389,7 @@ const SalesModule = (() => {
 
   /** 품목 입력 줄을 하나 추가합니다. data가 있으면 그 값으로 채워 넣습니다(수정 시 사용). */
   function addRow(data) {
+    if (data?.isDiscount) return addDiscountRow(data);
     const key = 'r' + (++rowSeq);
     const container = document.getElementById('sl-items-container');
     const tr = document.createElement('tr');
@@ -415,6 +424,33 @@ const SalesModule = (() => {
     renumberRows();
   }
 
+  /** 할인 줄: 깎아 줄 금액 하나만 적는다. 품목·재고와 연결하지 않고, 전표번호도 반품(G)이 아니라 S 그대로다.
+   *  「부가세 포함」이면 적은 금액만큼 합계가, 「공급가액」이면 적은 금액만큼 공급가액이 줄어든다. */
+  function addDiscountRow(data) {
+    const container = document.getElementById('sl-items-container');
+    const tr = document.createElement('tr');
+    tr.className = 'sl-item-row sl-item-return sl-item-discount';
+    tr.setAttribute('data-rowkey', 'r' + (++rowSeq));
+    const incl = data ? data.discountIncl !== false : true;
+    tr.innerHTML = `
+      <td><span class="ri-no"></span></td>
+      <td><input class="ri-item" aria-label="할인 이름" value="${escapeHtml(data?.item || '할인')}"></td>
+      <td><input type="hidden" class="ri-spec" value="${escapeHtml(data?.spec || '')}"><select class="ri-disc-mode" aria-label="할인 기준">
+        <option value="incl"${incl ? ' selected' : ''}>합계에서 빼기 (부가세 포함)</option>
+        <option value="excl"${incl ? '' : ' selected'}>공급가액에서 빼기 (부가세 별도)</option></select></td>
+      <td><input class="ri-qty" type="number" value="-1" readonly tabindex="-1" aria-label="수량"></td>
+      <td><input class="ri-price" type="text" inputmode="numeric" placeholder="깎을 금액" aria-label="깎을 금액" value="${data ? fmtNum(data.discountAmt ?? Math.abs(rawNum(data.unitPrice))) : ''}"></td>
+      <td><span class="ri-subtotal">0</span></td>
+      <td><span class="ri-disc-tag">할인</span></td>
+      <td><button type="button" class="ri-del" title="이 줄 삭제" aria-label="이 줄 삭제">✕</button></td>
+    `;
+    container.appendChild(tr);
+    bindCommaInput(tr.querySelector('.ri-price'));
+    recalcRow(tr);
+    renumberRows();
+    return tr;
+  }
+
   /** 품목 줄의 No.(1, 2, 3...)를 화면에 다시 매긴다. 줄 추가/삭제 시마다 호출. */
   function renumberRows() {
     document.querySelectorAll('#sl-items-container .sl-item-row').forEach((row, idx) => {
@@ -440,6 +476,13 @@ const SalesModule = (() => {
   }
 
   function rowValues(rowEl) {
+    if (rowEl.classList.contains('sl-item-discount')) {
+      const amt = Math.abs(rawNum(rowEl.querySelector('.ri-price').value));
+      const incl = rowEl.querySelector('.ri-disc-mode').value === 'incl';
+      const net = incl ? Math.round(amt / 1.1) : amt;
+      const tax = incl ? amt - net : Math.round(amt * 0.1); // 포함이면 적은 금액과 1원도 어긋나지 않게 나머지를 부가세로
+      return { qty: -1, price: net, subtotal: 0 - net, vat: 0 - tax, total: 0 - net - tax, isReturn: false, isDiscount: true, discountAmt: amt, discountIncl: incl };
+    }
     const isReturn = rowEl.querySelector('.ri-return')?.checked;
     const rawQty = rawNum(rowEl.querySelector('.ri-qty').value);
     const qty = isReturn ? -Math.abs(rawQty) : Math.abs(rawQty);
@@ -592,6 +635,7 @@ const SalesModule = (() => {
       .filter((r) => r.item); // 품목명 없는 빈 줄은 저장하지 않음
 
     if (!itemRows.length) { alert('품목을 최소 1개 이상 입력하세요'); return false; }
+    if (itemRows.some((r) => r.isDiscount && !r.discountAmt)) { alert('할인 금액을 입력하세요 (할인이 없으면 그 줄을 지워 주세요)'); return false; }
     // 재고보다 많이 출고하면 한 번 확인 (수정 중이면 이 전표가 이미 뺀 수량은 되돌려서 계산)
     if (!EntryUI.confirmStock(itemRows, cache.filter((r) => editingIds.includes(r.id)), pendingDraftId)) return false;
 
@@ -621,7 +665,7 @@ const SalesModule = (() => {
     // 거의 동시에 팔아도, 서버의 최신 뱃치 수량을 보고 계산하도록
     // (FifoEngine.commitTransaction 주석 참고). build()는 트랜잭션이 재시도될
     // 때마다 다시 불려서 서버 값 기준으로 처음부터 다시 계산한다.
-    const lines = itemRows.map((r) => ({ r, product: ProductsModule.findByNameSpec(r.item, r.spec) }));
+    const lines = itemRows.map((r) => ({ r, product: r.isDiscount ? null : ProductsModule.findByNameSpec(r.item, r.spec) }));
     const build = (freshEditingRows) => {
       const ops = [];
       editingIds.forEach((id) => ops.push({ type: 'delete', path: path(), id }));
@@ -641,6 +685,7 @@ const SalesModule = (() => {
           qty: r.qty, unitPrice: r.price,
           subtotal: r.subtotal, vat: r.vat, total: r.total,
           isReturn: r.isReturn,
+          ...(r.isDiscount ? { isDiscount: true, discountAmt: r.discountAmt, discountIncl: r.discountIncl } : {}),
           invNo, memo, ...(pendingDraftId ? { draftId: pendingDraftId } : {}), ...AuditLog.stamp()
         };
 

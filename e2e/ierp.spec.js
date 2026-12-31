@@ -2867,3 +2867,51 @@ async function makeStaffKeep(page, { id, name }) {
   await expect(page.locator('#sf-note')).toContainText('아이디: ' + id);
   return pw;
 }
+
+test('할인 단추: 적은 금액만큼 합계가 줄고, 재고·전표번호는 그대로이며, 다시 열어 고칠 수 있다', async ({ page }) => {
+  const dialogs = await boot(page);
+  await addCustomer(page, '고객B');
+  await addProduct(page, { name: '센서', spec: 'S-100', price: 1000, init: 10 });
+  await addProduct(page, { name: '할인', spec: '', price: 500, init: 7 }); // 같은 이름의 품목이 있어도 연결하지 않는다
+  await nav(page, 'sales');
+  await page.click('#sl-add-btn');
+  await page.fill('#sl-buyer-name', '고객B');
+  await fillTxRow(page, 'sl', 0, { item: '센서 (S-100)', qty: 2, price: 50000 });
+  await page.click('#sl-add-disc-btn');
+  const disc = page.locator('.sl-item-discount');
+  // 금액 없이 저장하면 막는다
+  await page.click('#sl-save-btn');
+  await expect(page.locator('#sl-panel-bg')).toBeVisible();
+  expect(await dump(page, 'sales')).toHaveLength(0);
+  await disc.locator('.ri-price').fill('10000');
+  await expect(page.locator('#sl-doc-totals')).toContainText('공급가액 90,909 + 부가세(10%) 9,091 = 합계 100,000');
+  if (process.env.SHOT) { await page.screenshot({ path: process.env.SHOT + '_pc.png' }); await page.setViewportSize({ width: 390, height: 844 }); await disc.scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.SHOT + '_m.png' }); await page.setViewportSize({ width: 1280, height: 720 }); }
+  await page.click('#sl-save-btn');
+  await expect(page.locator('#sl-panel-bg')).toBeHidden();
+  let rows = await dump(page, 'sales');
+  let d = rows.find((r) => r.isDiscount);
+  expect(d).toMatchObject({ qty: -1, unitPrice: 9091, subtotal: -9091, vat: -909, total: -10000, productId: '', isReturn: false, discountAmt: 10000, discountIncl: true });
+  expect(d.docNo).toMatch(/^S/);
+  expect(d.costOfGoods).toBeUndefined();
+  expect(new Set(rows.map((r) => r.docNo)).size).toBe(1);
+
+  // 다시 열면 적었던 금액 그대로, 별도로 바꾸면 공급가액에서 10,000
+  await page.locator('#sl-list-card button[data-act="edit"]').first().click();
+  await expect(disc.locator('.ri-price')).toHaveValue('10,000');
+  await disc.locator('.ri-disc-mode').selectOption('excl');
+  await expect(page.locator('#sl-doc-totals')).toContainText('공급가액 90,000 + 부가세(10%) 9,000 = 합계 99,000');
+  await page.click('#sl-save-btn');
+  await expect(page.locator('#sl-panel-bg')).toBeHidden();
+  rows = await dump(page, 'sales');
+  expect(rows).toHaveLength(2);
+  d = rows.find((r) => r.isDiscount);
+  expect(d).toMatchObject({ subtotal: -10000, vat: -1000, total: -11000, discountIncl: false });
+
+  // 모든 금액에서 「부가세 포함」 할인이 1원도 어긋나지 않는다
+  await page.click('#sl-add-btn');
+  await page.click('#sl-add-disc-btn');
+  for (const a of ['1', '333', '9999', '12345', '1000007']) {
+    await disc.locator('.ri-price').fill(a);
+    await expect(page.locator('#sl-doc-totals')).toContainText('= 합계 -' + Number(a).toLocaleString());
+  }
+});

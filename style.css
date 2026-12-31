@@ -269,6 +269,11 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 }
 .sl-items-table .ri-del:hover { background: var(--red-bg); color: var(--red); }
 .sl-items-table .sl-item-return td { background: var(--red-bg); }
+/* 할인 줄 (매출) */
+.sl-items-table .ri-disc-mode { display: block; width: 100%; height: 38px; padding: 0 6px; border: none; background: transparent; box-shadow: none; color: var(--text); font-size: 13px; font-family: inherit; box-sizing: border-box; }
+.sl-items-table .ri-disc-tag { display: block; text-align: center; font-size: 12px; font-weight: 600; color: var(--red); }
+.sl-row-btns { display: flex; gap: 8px; }
+.sl-row-btns #sl-add-disc-btn { width: 150px; flex: none; color: var(--red); }
 .sl-add-row-btn {
   width: 100%; margin: 12px 0 14px; border-style: dashed; color: var(--accent); background: transparent; box-shadow: none;
 }
@@ -408,10 +413,13 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   .sl-items-table td:nth-child(6) { grid-area: sub; }
   .sl-items-table td:nth-child(7) { grid-area: ret; display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10.5px; color: var(--text2); }
   .sl-items-table td:nth-child(7)::after { content: '반품'; }
+  .sl-items-table .sl-item-discount td:nth-child(7)::after { content: none; }
+  .sl-items-table .ri-disc-mode { height: 42px; font-size: 16px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); }
   .sl-items-table td:nth-child(8) { grid-area: del; }
   .sl-items-table td input { height: 42px; font-size: 16px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); }
   .sl-items-table td:nth-child(4)::before { content: '수량'; }
   .sl-items-table td:nth-child(5)::before { content: '단가'; }
+  .sl-items-table .sl-item-discount td:nth-child(5)::before { content: '깎을 금액'; }
   .sl-items-table td:nth-child(4)::before, .sl-items-table td:nth-child(5)::before { display: block; font-size: 11px; font-weight: 600; color: var(--text2); margin-bottom: 3px; }
   .sl-items-table .ri-no { padding: 12px 0 0; font-weight: 700; text-align: left; }
   .sl-items-table .ri-subtotal { padding: 6px 2px 0; font-weight: 700; font-size: 15px; }
