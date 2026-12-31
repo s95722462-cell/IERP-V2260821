@@ -2915,3 +2915,55 @@ test('할인 단추: 적은 금액만큼 합계가 줄고, 재고·전표번호�
     await expect(page.locator('#sl-doc-totals')).toContainText('= 합계 -' + Number(a).toLocaleString());
   }
 });
+
+test('견적서 할인: 견적서에 할인 줄로 찍히고, 매출로 넘겨도 합계가 1원도 다르지 않다', async ({ page }) => {
+  await boot(page);
+  await addCustomer(page, '유니테크');
+  await addProduct(page, { name: '센서', spec: 'S-100', price: 50000, init: 5 });
+  await page.evaluate(() => { window.print = () => {}; });
+  await nav(page, 'quote');
+  await page.click('#qt-add-btn');
+  await page.fill('#qt-buyer-name', '유니테크');
+  await fillTxRow(page, 'qt', 0, { item: '센서', qty: 2 });
+  await page.click('#qt-add-disc-btn');
+  const disc = page.locator('#qt-items-container .sl-item-discount');
+  await page.click('#qt-save-btn');                                    // 금액이 없으면 막는다
+  await expect(page.locator('#qt-panel-bg')).toBeVisible();
+  expect(await dump(page, 'quotes')).toHaveLength(0);
+  await disc.locator('.ri-price').fill('10000');                       // 기본 = 공급가액에서
+  await expect(page.locator('#qt-doc-totals')).toHaveText('공급가액 90,000 + 부가세(10%) 9,000 = 합계 99,000');
+  await disc.locator('.ri-disc-mode').selectOption('incl');            // 바꾸면 합계에서
+  await expect(page.locator('#qt-doc-totals')).toHaveText('공급가액 90,909 + 부가세(10%) 9,091 = 합계 100,000');
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '_form.png' });
+  await page.click('#qt-save-btn');
+  await expect(page.locator('#qt-panel-bg')).toBeHidden();
+  const q = (await dump(page, 'quotes'))[0];
+  expect([q.subtotal, q.vat, q.total]).toEqual([90909, 9091, 100000]);
+  expect(q.items[1]).toMatchObject({ item: '할인', qty: -1, unitPrice: 9091, productId: '', isDiscount: true, discountAmt: 10000, discountIncl: true });
+
+  // 견적서 양식: 수량·단위·단가 칸은 비우고 금액만
+  await page.locator('#qt-list-card button[data-act="print"]').first().click();
+  const doc = page.locator('#invoice-print-area .qt-doc');
+  await expect(doc.locator('.qt-num')).toHaveText('₩90,909');
+  await expect(doc.locator('tfoot')).toContainText('100,000');
+  expect((await doc.locator('tbody tr').nth(1).locator('td').allTextContents()).map((x) => x.trim())).toEqual(['2', '할인', '', '', '', '', '-9,091']);
+  if (process.env.SHOT) { const h = await page.evaluate(() => document.querySelector('#invoice-print-area').outerHTML); const p2 = await page.context().newPage(); await p2.setContent('<style>' + fs.readFileSync(path.join(APP_DIR, 'invoice.css'), 'utf8') + '</style>' + h); await p2.addStyleTag({ content: '#invoice-print-area{display:block!important;visibility:visible!important}#invoice-print-area *{visibility:visible!important}' }); await p2.setViewportSize({ width: 820, height: 1150 }); await p2.screenshot({ path: process.env.SHOT + '_doc.png' }); await p2.close(); }
+
+  // 다시 열어도 적은 금액·기준 그대로
+  await page.locator('#qt-list-card button[data-act="edit"]').first().click();
+  await expect(disc.locator('.ri-price')).toHaveValue('10,000');
+  await expect(disc.locator('.ri-disc-mode')).toHaveValue('incl');
+  await page.click('#qt-cancel-btn');
+
+  // 매출로 넘기기
+  await page.locator('#qt-list-card .sl-docno-link').first().click();
+  await page.click('#qt-detail-sale');
+  await expect(page.locator('#sl-items-container .sl-item-discount')).toHaveCount(1);
+  await page.click('#sl-save-btn');
+  await expect(page.locator('#sl-panel-bg')).toBeHidden();
+  const sales = await dump(page, 'sales');
+  expect(sales).toHaveLength(2);
+  expect(sales.reduce((s, r) => s + r.total, 0)).toBe(100000);
+  expect(sales.every((r) => /^S/.test(r.docNo) && !r.isReturn)).toBe(true);
+  expect(await stockOf(page, '센서')).toBe(3);
+});

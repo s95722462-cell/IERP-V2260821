@@ -78,7 +78,10 @@ const QuoteModule = (() => {
             <tbody id="qt-items-container"></tbody>
           </table>
           <datalist id="qt-item-list"></datalist>
+          <div class="sl-row-btns">
           <button type="button" id="qt-add-row-btn" class="sl-add-row-btn">+ 품목 추가</button>
+          <button type="button" id="qt-add-disc-btn" class="sl-add-row-btn sl-add-disc-btn" title="견적에서 깎아 줄 금액을 한 줄로 넣습니다">− 할인</button>
+          </div>
 
           <div class="sl-doc-totals" id="qt-doc-totals">공급가액 0 + 부가세(10%) 0 = 합계 0</div>
 
@@ -121,6 +124,7 @@ const QuoteModule = (() => {
     });
     el('qt-cancel-btn').addEventListener('click', closePanel);
     el('qt-add-row-btn').addEventListener('click', () => addRow());
+    el('qt-add-disc-btn').addEventListener('click', () => { addDiscountRow().querySelector('.ri-price').select(); });
 
     const items = el('qt-items-container');
     items.addEventListener('input', (e) => {
@@ -128,6 +132,7 @@ const QuoteModule = (() => {
     });
     items.addEventListener('change', (e) => {
       const row = e.target.closest('.sl-item-row');
+      if (row && EntryUI.isDiscountRow(row)) { recalcRow(row); return; } // 할인 줄은 품목 찾기를 하지 않는다
       if (!row || EntryUI.isFilled(row)) return; // 목록 창(EntryUI)으로 이미 채운 줄은 건드리지 않는다
       if (e.target.classList.contains('ri-item')) { ProductsModule.pickItemName(row); recalcRow(row); }
       if (e.target.classList.contains('ri-spec')) { ProductsModule.pickItemSpec(row); recalcRow(row); }
@@ -218,7 +223,18 @@ const QuoteModule = (() => {
 
   // ── 품목 줄 ───────────────────────────────────────────────
 
+  /** 할인 줄. 견적서는 「부가세 별도」 금액이 크게 찍히므로 새 줄은 공급가액에서 빼는 것이 기본이다. */
+  function addDiscountRow(data) {
+    const tr = EntryUI.makeDiscountRow(data, { incl: false });
+    tr.setAttribute('data-rowkey', 'q' + (++rowSeq));
+    el('qt-items-container').appendChild(tr);
+    recalcRow(tr);
+    renumberRows();
+    return tr;
+  }
+
   function addRow(data) {
+    if (data?.isDiscount) return addDiscountRow(data);
     const key = 'q' + (++rowSeq);
     const container = el('qt-items-container');
     const tr = document.createElement('tr');
@@ -269,6 +285,7 @@ const QuoteModule = (() => {
   }
 
   function rowValues(rowEl) {
+    if (EntryUI.isDiscountRow(rowEl)) return EntryUI.discountValues(rowEl);
     const qty = rawNum(rowEl.querySelector('.ri-qty').value);
     const price = rawNum(rowEl.querySelector('.ri-price').value);
     return { qty, price, subtotal: qty * price };
@@ -282,13 +299,16 @@ const QuoteModule = (() => {
   /** 부가세는 줄마다 반올림해 더한다 — 「매출로 넘기기」 뒤의 매출 전표 합계와 1원도 다르지 않게. */
   function sumOf(items) {
     let subtotal = 0, vat = 0;
-    items.forEach((it) => { const s = rawNum(it.qty) * rawNum(it.unitPrice); subtotal += s; vat += Math.round(s * 0.1); });
+    items.forEach((it) => {
+      if (it.isDiscount) { const d = EntryUI.discountSums(rawNum(it.discountAmt), it.discountIncl); subtotal += d.subtotal; vat += d.vat; return; }
+      const s = rawNum(it.qty) * rawNum(it.unitPrice); subtotal += s; vat += Math.round(s * 0.1);
+    });
     return { subtotal, vat, total: subtotal + vat };
   }
 
   function recalcTotal() {
     const rows = Array.from(document.querySelectorAll('#qt-items-container .sl-item-row'))
-      .map((r) => { const v = rowValues(r); return { qty: v.qty, unitPrice: v.price }; });
+      .map((r) => { const v = rowValues(r); return { ...v, unitPrice: v.price }; });
     const t = sumOf(rows);
     el('qt-doc-totals').textContent =
       `공급가액 ${t.subtotal.toLocaleString()} + 부가세(10%) ${t.vat.toLocaleString()} = 합계 ${t.total.toLocaleString()}`;
@@ -416,10 +436,12 @@ const QuoteModule = (() => {
       const item = r.querySelector('.ri-item').value.trim();
       const spec = r.querySelector('.ri-spec').value.trim();
       const v = rowValues(r);
+      if (v.isDiscount) return { item: item || '할인', spec, qty: -1, unit: '', unitPrice: v.price, productId: '', isDiscount: true, discountAmt: v.discountAmt, discountIncl: v.discountIncl };
       const product = ProductsModule.findByNameSpec(item, spec);
       return { item, spec, qty: v.qty, unit: (product && product.unit) || 'EA', unitPrice: v.price, productId: product ? product.id : '' };
     }).filter((it) => it.item);
-    if (!items.length) { alert('품목을 최소 1개 이상 입력하세요'); return false; }
+    if (!items.some((it) => !it.isDiscount)) { alert('품목을 최소 1개 이상 입력하세요'); return false; }
+    if (items.some((it) => it.isDiscount && !it.discountAmt)) { alert('할인 금액을 입력하세요 (할인이 없으면 그 줄을 지워 주세요)'); return false; }
 
     const buyer = CustomersModule.getCache().find((c) => c.id === buyerId)
       || { name: el('qt-buyer-name').value.trim() };
@@ -615,9 +637,9 @@ const QuoteModule = (() => {
                 <td class="qt-no">${i + 1}</td>
                 <td class="l">${escapeHtml(it.item || '')}</td>
                 <td class="l">${escapeHtml(it.spec || '')}</td>
-                <td>${fmtNum(it.qty)}</td>
-                <td>${escapeHtml(it.unit || 'EA')}</td>
-                <td class="r">${fmtNum(it.unitPrice)}</td>
+                <td>${it.isDiscount ? '' : fmtNum(it.qty)}</td>
+                <td>${it.isDiscount ? '' : escapeHtml(it.unit || 'EA')}</td>
+                <td class="r">${it.isDiscount ? '' : fmtNum(it.unitPrice)}</td>
                 <td class="r">${fmtNum(rawNum(it.qty) * rawNum(it.unitPrice))}</td>
               </tr>`).join('')}
             ${filler}
