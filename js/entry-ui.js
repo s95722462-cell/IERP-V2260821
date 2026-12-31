@@ -442,7 +442,47 @@ const EntryUI = (() => {
     }
   }
 
-  return { attach, bindParty, bindItemRow, isFilled, confirmStock, initGlobal, openNew, setPageMode, closeDropdown: close };
+  // ── 할인 줄 (매출·견적서 공용) ────────────────────────────
+
+  const isDiscountRow = (tr) => tr.classList.contains('sl-item-discount');
+
+  /** 깎아 줄 금액 하나만 적는 줄. 품목·재고와 연결하지 않는다.
+   * @param data 저장된 할인 줄 (새 줄이면 없음)
+   * @param opt.incl 새 줄의 기본 기준: true = 합계에서(부가세 포함), false = 공급가액에서(별도)
+   * @param opt.tagCell 표에 「반품」 칸이 있으면 true — 그 자리에 「할인」이라고 적는다 */
+  function makeDiscountRow(data, opt) {
+    const tr = document.createElement('tr');
+    tr.className = 'sl-item-row sl-item-return sl-item-discount';
+    const incl = data ? data.discountIncl !== false : !!opt.incl;
+    tr.innerHTML = `
+      <td><span class="ri-no"></span></td>
+      <td><input class="ri-item" aria-label="할인 이름" value="${escapeHtml(data?.item || '할인')}"></td>
+      <td><input type="hidden" class="ri-spec" value="${escapeHtml(data?.spec || '')}"><select class="ri-disc-mode" aria-label="할인 기준">
+        <option value="incl"${incl ? ' selected' : ''}>합계에서 빼기 (부가세 포함)</option>
+        <option value="excl"${incl ? '' : ' selected'}>공급가액에서 빼기 (부가세 별도)</option></select></td>
+      <td><input class="ri-qty" type="number" value="-1" readonly tabindex="-1" aria-label="수량"></td>
+      <td><input class="ri-price" type="text" inputmode="numeric" placeholder="깎을 금액" aria-label="깎을 금액" value="${data ? fmtNum(data.discountAmt ?? Math.abs(rawNum(data.unitPrice))) : ''}"></td>
+      <td><span class="ri-subtotal">0</span></td>
+      ${opt.tagCell ? '<td><span class="ri-disc-tag">할인</span></td>' : ''}
+      <td><button type="button" class="ri-del" title="이 줄 삭제" aria-label="이 줄 삭제">✕</button></td>
+    `;
+    bindCommaInput(tr.querySelector('.ri-price'));
+    return tr;
+  }
+
+  /** 할인 줄의 값. 「부가세 포함」이면 적은 금액과 합계가 1원도 어긋나지 않게 나머지를 부가세로 둔다. */
+  function discountValues(tr) {
+    const amt = Math.abs(rawNum(tr.querySelector('.ri-price').value));
+    const incl = tr.querySelector('.ri-disc-mode').value === 'incl';
+    return { ...discountSums(amt, incl), isDiscount: true, discountAmt: amt, discountIncl: incl };
+  }
+  function discountSums(amt, incl) {
+    const net = incl ? Math.round(amt / 1.1) : amt;
+    const tax = incl ? amt - net : Math.round(amt * 0.1);
+    return { qty: -1, price: net, subtotal: 0 - net, vat: 0 - tax, total: 0 - net - tax };
+  }
+
+  return { attach, bindParty, bindItemRow, isDiscountRow, makeDiscountRow, discountValues, discountSums, isFilled, confirmStock, initGlobal, openNew, setPageMode, closeDropdown: close };
 })();
 
 window.EntryUI = EntryUI;
