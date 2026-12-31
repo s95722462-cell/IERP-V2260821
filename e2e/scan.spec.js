@@ -246,6 +246,9 @@ test('재고보다 많은 출고는 묻고, 거절하면 아무것도 안 들어
   await reader(page, '8801234567890');
   await page.click('#snew'); await page.fill('#nn', '차단기'); await page.fill('#ns', 'BW32'); await page.click('#nf button');
   await expect(page.locator('.line')).toHaveCount(2);
+  // 등록 창이 닫히고 라벨 연결이 저장된 다음에 다시 찍는다 (사람은 이보다 빨리 찍을 수 없다)
+  await expect(page.locator('#sheet')).toHaveCount(0);
+  await expect.poll(async () => (await col(page, 'labelMap')).some((m) => m.key === '8801234567890')).toBe(true);
   await reader(page, '8801234567890');
   await expect(page.locator('.line', { hasText: 'BW32' }).locator('input')).toHaveValue('2');
   ok = true; await page.click('#done'); await expect(page.locator('#toast')).toContainText('완료');
