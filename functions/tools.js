@@ -54,7 +54,14 @@ const DRAFT_PROPS = {
   partner_id: { type: 'string', description: 'find_customers 로 찾은 거래처 id. 목록에 없으면 빈 문자열.' },
   partner_name: { type: 'string', description: '거래처 이름. 목록에서 찾았으면 그 이름 그대로.' },
   items: { type: 'array', minItems: 1, maxItems: MAX_ITEMS, items: ITEM_SCHEMA },
-  memo: { type: 'string', description: '비고. 없으면 넣지 않는다. 견적서에서는 사용자가 말한 납기·유효기간·지불조건·참고사항을 여기에 적는다(견적서의 참고사항 칸에 들어간다).' },
+  memo: { type: 'string', description: '비고. 없으면 넣지 않는다. 견적서에서는 참고사항 칸에 들어간다 — 납기·유효기간·납품장소·지불조건·할인은 아래의 제 칸에 넣고 여기에 되풀이하지 않는다.' },
+  due: { type: 'string', description: '견적서만. 납기 — 사용자가 말한 그대로. 예: "발주 후 2주". 말하지 않았으면 넣지 않는다.' },
+  valid_until: { type: 'string', description: '견적서만. 유효기간이 끝나는 날 YYYY-MM-DD. 사용자가 날짜로 말했을 때만 넣는다.' },
+  valid_days: { type: 'integer', description: '견적서만. 유효기간을 날수로 말했을 때(30일 → 30, 2주 → 14). 견적일부터 세어 끝나는 날을 iERP 가 계산한다. valid_until 과 함께 넣지 않는다.' },
+  place: { type: 'string', description: '견적서만. 납품장소. 말하지 않았으면 넣지 않는다.' },
+  pay: { type: 'string', description: '견적서만. 지불조건 — 사용자가 말한 그대로. 예: "월말 현금". 말하지 않았으면 넣지 않는다.' },
+  discount_amount: { type: 'number', description: '견적서만. 전체에서 깎아 줄 금액(원, 양수). 할인을 품목 줄로 넣거나 단가에서 미리 빼지 않는다. "10% 할인"처럼 비율로 말했으면 모든 단가를 사용자가 말한 경우에만 금액으로 계산하고, 아니면 금액을 물어본다.' },
+  discount_vat_included: { type: 'boolean', description: '견적서만. 깎는 금액이 부가세를 포함한 합계에서 빼는 것이면 true. 말하지 않았으면 넣지 않는다(공급가액에서 뺀다).' },
   said: { type: 'string', description: '사용자가 한 말을 그대로(확인 화면에 전표와 나란히 보여 준다).' }
 };
 
@@ -135,7 +142,7 @@ const INSTRUCTIONS = [
   'iERP(매출·매입 관리)의 「AI 임시 전표」와 견적서의 임시 견적을 만드는 커넥터입니다.',
   '사용자가 거래를 말하면: find_customers 와 find_products 로 id 를 찾고 → create_draft 로 임시 전표를 만듭니다.',
   '계정에 회사(내 사업장)가 여럿이면 사용자가 말한 회사 이름(또는 부르는 이름)을 고치지 말고 그대로 company 에 넣습니다. 어느 회사로 들어갔는지는 결과의 company 로 사용자에게 알려 줍니다. 사용자가 회사를 말하지 않았으면 짐작하지 말고 어느 회사인지 물어봅니다. 거래처·품목 목록과 임시 전표는 회사마다 따로입니다.',
-  '사용자가 "견적", "견적서"를 말하면 kind 를 quote 로 합니다(매출이 아닙니다). 납기·유효기간·지불조건을 말했으면 memo 에 적습니다. 견적서는 iERP 의 견적서 메뉴에서 확인·저장한 뒤 인쇄·PDF 로 내보낸다고 알려 줍니다.',
+  '사용자가 "견적", "견적서"를 말하면 kind 를 quote 로 합니다(매출이 아닙니다). 납기는 due, 유효기간은 valid_days(날수) 또는 valid_until(날짜), 납품장소는 place, 지불조건은 pay, 깎아 줄 금액은 discount_amount 에 넣고, 그 밖의 참고사항만 memo 에 적습니다. 견적서는 iERP 의 견적서 메뉴에서 확인·저장한 뒤 인쇄·PDF 로 내보낸다고 알려 줍니다.',
   '후보가 여럿이라 하나로 정할 수 없으면 만들기 전에 사용자에게 물어봅니다. 목록에 없는 거래처·품목은 id 를 비워 두고 말한 이름 그대로 넣습니다.',
   '사용자가 말하지 않은 단가·수량·날짜는 지어내지 않습니다. 단가를 말하지 않았으면 unit_price 를 넣지 않습니다. "부가세 포함"이라고 하면 1.1 로 나눈 값을 넣습니다.',
   '만든 뒤에는 임시 전표이며 iERP 에서 확인·저장해야 정식 전표가 된다고 알려 줍니다.',
@@ -173,6 +180,27 @@ async function stockRows(store, safeId, companyId) {
   return StockCalc.computeStock(src.products, src.purchases, src.sales, src.drafts);
 }
 
+/** 견적서에만 있는 칸(납기·유효기간·납품장소·지불조건·할인). 고칠 때 옛 값이 남지 않게 빈 칸도 늘 적는다. */
+function quoteTerms(a, date) {
+  const given = (v) => v !== undefined && v !== null && v !== '';
+  let validUntil = str(a.valid_until, 10);
+  if (validUntil) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(validUntil) || Number.isNaN(Date.parse(validUntil))) throw new ToolError('유효기간(valid_until)은 YYYY-MM-DD 로 넣어 주세요. 날수로 말했으면 valid_days 에 넣습니다.');
+    if (validUntil < date) throw new ToolError('유효기간이 견적일보다 앞섭니다. 사용자에게 확인해 주세요.');
+  } else if (given(a.valid_days)) {
+    const n = num(a.valid_days);
+    if (!Number.isInteger(n) || n < 1 || n > 3650) throw new ToolError('유효기간 날수(valid_days)가 올바르지 않습니다.');
+    validUntil = new Date(Date.parse(date) + n * 86400000).toISOString().slice(0, 10);
+  }
+  let discount = null;
+  if (given(a.discount_amount)) {
+    const amt = Math.round(Math.abs(num(a.discount_amount)));
+    if (!Number.isFinite(amt)) throw new ToolError('할인 금액(discount_amount)은 숫자로 넣어 주세요.');
+    if (amt > 0) discount = { amt, incl: a.discount_vat_included === true };
+  }
+  return { due: str(a.due, 100), validUntil, place: str(a.place, 100), pay: str(a.pay, 100), discount };
+}
+
 /** 클로드가 준 전표 내용을 저장 형식으로 맞춘다 (js/ai-drafts.js 가 읽는 형식). */
 function buildDraft(a, customers, products, now) {
   const kind = ['sale', 'purchase', 'quote'].includes(a.kind) ? a.kind : null;
@@ -183,6 +211,8 @@ function buildDraft(a, customers, products, now) {
   const partner = customers.find((c) => c.id === a.partner_id) || null;
   const partnerName = partner ? partner.name : str(a.partner_name, 80);
   if (!partnerName) throw new ToolError('거래처 이름이 필요합니다.');
+  // 매출·매입에 넣은 할인을 말없이 버리면 금액이 틀린 채로 지나간다
+  if (kind !== 'quote' && num(a.discount_amount) > 0) throw new ToolError('할인 금액은 견적서(quote)에만 넣을 수 있습니다. 할인 없이 임시 전표를 만들고, 할인은 iERP 화면에서 넣어 달라고 사용자에게 알려 주세요.');
   if (!Array.isArray(a.items) || !a.items.length) throw new ToolError('품목이 한 줄 이상 필요합니다.');
   if (a.items.length > MAX_ITEMS) throw new ToolError(`품목은 한 전표에 ${MAX_ITEMS}줄까지입니다.`);
   const items = a.items.map((it, i) => {
@@ -201,7 +231,7 @@ function buildDraft(a, customers, products, now) {
       priceFrom: said ? 'said' : 'auto'
     };
   });
-  return { kind, date, partnerId: partner ? partner.id : '', partnerName, items, memo: str(a.memo, kind === 'quote' ? 500 : 200), said: str(a.said, 600), source: 'claude' };
+  return { kind, date, partnerId: partner ? partner.id : '', partnerName, items, memo: str(a.memo, kind === 'quote' ? 500 : 200), ...(kind === 'quote' ? quoteTerms(a, date) : {}), said: str(a.said, 600), source: 'claude' };
 }
 
 /** 어느 회사인지 정한다. 하나뿐이면 그것, 여럿이면 id·이름으로 딱 하나가 맞아야 한다. */
@@ -240,6 +270,10 @@ function viewDraft(d, co) {
       product_id: it.productId || '', name: it.item, spec: it.spec || '', qty: Math.abs(Number(it.qty) || 0),
       unit_price: it.priceFrom === 'said' ? it.unitPrice : null, is_return: Number(it.qty) < 0, product_registered: !!it.productId
     })),
+    ...(d.kind === 'quote' ? {
+      due: d.due || '', valid_until: d.validUntil || '', place: d.place || '', pay: d.pay || '',
+      discount_amount: d.discount ? d.discount.amt : 0, ...(d.discount ? { discount_vat_included: !!d.discount.incl } : {})
+    } : {}),
     memo: d.memo || '', status: '확인 대기 (iERP 에서 확인·저장해야 정식 전표가 됩니다)'
   };
 }

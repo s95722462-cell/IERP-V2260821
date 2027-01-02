@@ -92,6 +92,23 @@ test('기능: 찾기는 이름만, 임시 전표 만들기·고치기·버리기
     assert.equal(savedQt.memo, '납기 2주, 유효기간 한 달');
     assert.equal(JSON.stringify(qt.data).includes('350000'), false);   // 등록된 기준단가는 클로드에게 나가지 않는다
     assert.equal((await call(s, t, 'discard_draft', { draft_id: qt.data.draft_id })).isError, false);
+
+    // 견적 조건은 제 칸에: 유효기간 날수는 견적일부터 세고, 고치면 뺀 칸은 비워진다
+    const qBase = { kind: 'quote', date: '2026-12-20', partner_id: 'c1', partner_name: '유니테크', items: [{ name: '설치비', qty: 1, unit_price: 300000 }] };
+    const q2 = await call(s, t, 'create_draft', { ...qBase, due: '발주 후 2주', valid_days: 30, place: '구미 공장', pay: '월말 현금', discount_amount: 50000 });
+    assert.equal(q2.isError, false, q2.text);
+    const q2Saved = () => { const d = s.store._state.drafts[s.A + '/coA1'][q2.data.draft_id]; return [d.due, d.validUntil, d.place, d.pay, d.discount, d.memo]; };
+    assert.deepEqual(q2Saved(), ['발주 후 2주', '2027-01-19', '구미 공장', '월말 현금', { amt: 50000, incl: false }, '']);
+    assert.deepEqual([q2.data.due, q2.data.valid_until, q2.data.place, q2.data.pay, q2.data.discount_amount, q2.data.discount_vat_included], ['발주 후 2주', '2027-01-19', '구미 공장', '월말 현금', 50000, false]);
+    assert.equal((await call(s, t, 'update_draft', { ...qBase, draft_id: q2.data.draft_id, valid_until: '2027-02-28', discount_amount: 33000, discount_vat_included: true })).isError, false);
+    assert.deepEqual(q2Saved(), ['', '2027-02-28', '', '', { amt: 33000, incl: true }, '']);
+    assert.equal((await call(s, t, 'update_draft', { ...qBase, draft_id: q2.data.draft_id })).isError, false);
+    assert.deepEqual(q2Saved(), ['', '', '', '', null, '']);
+    for (const bad of [{ valid_until: '한 달' }, { valid_until: '2026-12-01' }, { valid_days: 0 }, { valid_days: 1.5 }, { discount_amount: '조금' }, { kind: 'sale', discount_amount: 50000 }]) {
+      assert.equal((await call(s, t, 'create_draft', { ...qBase, ...bad })).isError, true, JSON.stringify(bad));
+    }
+    assert.equal((await call(s, t, 'discard_draft', { draft_id: q2.data.draft_id })).isError, false);
+
     const pu = await call(s, t, 'create_draft', { kind: 'purchase', partner_name: '처음상사', items: [{ name: '케이블', qty: 10, is_return: true }] });
     assert.equal(pu.data.partner_registered, false);
     assert.match(pu.data.date, /^\d{4}-\d{2}-\d{2}$/);

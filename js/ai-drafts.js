@@ -14,7 +14,8 @@
 //
 // 데이터 경로: users/{safeId}/companies/{companyId}/aiDrafts/{id}
 //   { kind:'sale'|'purchase'|'quote'(견적서 — 확인하면 quote.js 입력 화면), date, partnerId, partnerName, memo, said, source,
-//     items:[{ item, spec, qty(매출 반품은 음수), unitPrice(-1 = 말하지 않음), productId, priceFrom:'said'|'auto' }] }
+//     items:[{ item, spec, qty(매출 반품은 음수), unitPrice(-1 = 말하지 않음), productId, priceFrom:'said'|'auto' }],
+//     견적서만(옛 임시 견적에는 없다): due, validUntil(YYYY-MM-DD), place, pay, discount:{ amt, incl(부가세 포함 합계에서 뺌) }|null }
 // ══════════════════════════════════════════════════════════════
 
 const AiDrafts = (function () {
@@ -101,8 +102,13 @@ const AiDrafts = (function () {
       }
       return { item, spec, qty, unitPrice, productId: p ? p.id : '', priceFrom };
     }).filter((it) => it.item);
+    const q = kind === 'quote';
+    const amt = q && d.discount ? Math.abs(rawNum(d.discount.amt)) : 0;
     return {
       id: d.id, kind, items,
+      due: q ? String(d.due || '') : '', place: q ? String(d.place || '') : '', pay: q ? String(d.pay || '') : '',
+      validUntil: q && /^\d{4}-\d{2}-\d{2}$/.test(d.validUntil || '') ? d.validUntil : '',
+      discount: amt > 0 ? { amt, incl: !!d.discount.incl } : null,
       date: /^\d{4}-\d{2}-\d{2}$/.test(d.date || '') ? d.date : todayStr(),
       partnerId: partner ? partner.id : '',
       partnerName: partner ? partner.name : String(d.partnerName || ''),
@@ -145,8 +151,11 @@ const AiDrafts = (function () {
   // ── 그리기 ────────────────────────────────────────────────
   function cardHtml(raw) {
     const d = resolve(raw);
-    const sub = d.items.reduce((s, it) => s + rawNum(it.qty) * rawNum(it.unitPrice), 0);
-    const vat = Math.round(sub * 0.1);
+    const disc = d.discount ? EntryUI.discountSums(d.discount.amt, d.discount.incl) : { subtotal: 0, vat: 0 };
+    const goods = d.items.reduce((s, it) => s + rawNum(it.qty) * rawNum(it.unitPrice), 0);
+    const sub = goods + disc.subtotal;
+    const vat = Math.round(goods * 0.1) + disc.vat;
+    const terms = [['납기', d.due], ['유효기간', d.validUntil], ['납품장소', d.place], ['지불조건', d.pay]].filter(([, v]) => v);
     const rows = d.items.map((it) => `
       <tr>
         <td>${escapeHtml(it.item)}${it.spec ? ` <span class="ai-dim">${escapeHtml(it.spec)}</span>` : ''}${it.productId ? '' : ' <span class="ai-warn">새 품목</span>'}</td>
@@ -159,7 +168,9 @@ const AiDrafts = (function () {
         ${d.said ? `<div class="ai-said"><span class="ai-dim">내가 한 말</span> ${escapeHtml(d.said)}</div>` : ''}
         <div class="ai-partner">${escapeHtml(d.partnerName || '(거래처 없음)')}${d.partnerId ? '' : ' <span class="ai-warn">등록 안 된 거래처</span>'}</div>
         <table class="ai-items"><thead><tr><th>품목</th><th class="r">수량</th><th class="r">단가</th></tr></thead><tbody>${rows}</tbody></table>
+        ${d.discount ? `<div class="ai-dim">할인: ${fmtNum(d.discount.amt)}원 (${d.discount.incl ? '부가세 포함 합계에서 빼기' : '공급가액에서 빼기'})</div>` : ''}
         <div class="ai-total">공급가액 ${fmtNum(sub)} + 부가세 ${fmtNum(vat)} = <b>${fmtNum(sub + vat)}</b></div>
+        ${terms.map(([k, v]) => `<div class="ai-dim">${k}: ${escapeHtml(v)}</div>`).join('')}
         ${d.memo ? `<div class="ai-dim">비고: ${escapeHtml(d.memo)}</div>` : ''}
         ${d.scan ? `<div class="ai-dim">${d.by ? '스캔한 사람: ' + escapeHtml(d.by) + ' · ' : ''}재고 수량에는 이미 반영됨</div>` : ''}
         ${d.serials.length ? `<details class="ai-serials"><summary>시리얼 ${d.serials.length}개 (내부용 — 명세서에 안 나감)</summary>${d.serials.map(escapeHtml).join('<br>')}</details>` : ''}

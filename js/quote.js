@@ -416,10 +416,13 @@ const QuoteModule = (() => {
     CustomersModule.setSearchableSelectValue('qt-buyer-name', 'qt-buyer', d.partnerId || '');
     if (!d.partnerId) el('qt-buyer-name').value = d.partnerName || '';
     fillBuyerContact();
-    if (d.memo) el('qt-notes').value = d.memo; // 말로 한 납기·조건 같은 내용은 참고사항에
+    // 말한 조건은 제 칸에. 말하지 않은 칸은 새 견적서처럼 앞 견적서의 것이 남는다
+    [['qt-due', d.due], ['qt-valid', d.validUntil], ['qt-place', d.place], ['qt-pay', d.pay], ['qt-notes', d.memo]]
+      .forEach(([id, v]) => { if (v) el(id).value = v; });
     el('qt-items-container').innerHTML = '';
     (d.items || []).forEach((it) => addRow({ ...it, qty: Math.abs(rawNum(it.qty)) || 1 }));
     if (!(d.items || []).length) addRow();
+    if (d.discount) addDiscountRow({ discountAmt: d.discount.amt, discountIncl: d.discount.incl });
     el('qt-panel-title').textContent = 'AI 임시 견적 확인';
     pendingDraftId = d.id;
     recalcTotal();

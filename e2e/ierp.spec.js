@@ -2150,6 +2150,47 @@ test('견적서: 클로드가 만든 임시 견적은 견적 화면으로 열리
   await expect(page.locator('#ai-fab')).toBeHidden();
 });
 
+test('견적서: 클로드로 말한 납기·유효기간·지불조건·할인은 제 칸에 들어가고, 앞 견적서의 조건을 이긴다', async ({ page }) => {
+  await boot(page);
+  await addCustomer(page, '유니테크');
+  const cid = await idOf(page, 'customers', '유니테크');
+  const draft = { kind: 'quote', date: today(), partnerId: cid, partnerName: '유니테크',
+    items: [{ item: '설치비', spec: '', qty: 2, unitPrice: 350000, productId: '', priceFrom: 'said' }] };
+  const open = async (d) => {
+    await seedDraft(page, { ...draft, ...d });
+    await page.click('#ai-fab');
+    await page.locator('#ai-body .ai-card [data-act="confirm"]').click();
+    await expect(page.locator('#qt-panel-title')).toHaveText('AI 임시 견적 확인');
+  };
+  const save = async () => {
+    await page.click('#qt-save-btn');
+    await expect(page.locator('#qt-panel-bg')).toBeHidden();
+    await expect.poll(async () => (await dump(page, 'aiDrafts')).length).toBe(0);
+  };
+  // 앞 견적서: 부가세 포함 할인
+  await open({ due: '4주', place: '구미 공장', pay: '선불', discount: { amt: 10000, incl: true } });
+  await expect(page.locator('#qt-doc-totals')).toHaveText('공급가액 690,909 + 부가세(10%) 69,091 = 합계 760,000');
+  await save();
+
+  // 이번 견적서: 말한 것은 바뀌고, 말하지 않은 납품장소는 앞 견적서의 것이 남는다
+  await seedDraft(page, { ...draft, due: '발주 후 2주', validUntil: '2099-01-31', place: '', pay: '월말 현금', discount: { amt: 50000, incl: false } });
+  await page.click('#ai-fab');
+  const card = page.locator('#ai-body .ai-card');
+  for (const t of ['납기: 발주 후 2주', '유효기간: 2099-01-31', '지불조건: 월말 현금', '할인: 50,000원 (공급가액에서 빼기)', '공급가액 650,000 + 부가세 65,000 = 715,000']) await expect(card).toContainText(t);
+  await card.locator('[data-act="confirm"]').click();
+  await expect(page.locator('#qt-due')).toHaveValue('발주 후 2주');
+  await expect(page.locator('#qt-valid')).toHaveValue('2099-01-31');
+  await expect(page.locator('#qt-place')).toHaveValue('구미 공장');
+  await expect(page.locator('#qt-pay')).toHaveValue('월말 현금');
+  await expect(page.locator('#qt-notes')).toHaveValue('');
+  await expect(page.locator('#qt-doc-totals')).toHaveText('공급가액 650,000 + 부가세(10%) 65,000 = 합계 715,000');
+  if (process.env.QT_SHOT) await page.screenshot({ path: process.env.QT_SHOT });
+  await save();
+  const q = (await dump(page, 'quotes')).find((x) => x.pay === '월말 현금');
+  expect([q.due, q.validUntil, q.place, q.notes, q.total]).toEqual(['발주 후 2주', '2099-01-31', '구미 공장', '', 715000]);
+  expect(q.items[1]).toMatchObject({ item: '할인', isDiscount: true, discountAmt: 50000, discountIncl: false });
+});
+
 test('견적서: 휴대폰에서는 미리보기로 열리고 화면 폭에 맞으며, PDF 파일은 거래처_견적서번호 이름의 한 장으로 나온다', async ({ page }) => {
   test.setTimeout(60000);
   await boot(page);
